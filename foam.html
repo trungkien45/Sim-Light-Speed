@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QUANTUM FOAM // COSMIC BUBBLE IGNITION</title>
+  <style>
+    :root {
+      --bg: #03050a;
+      --panel: rgba(7, 12, 22, 0.85);
+      --border: rgba(56, 189, 248, 0.25);
+      --cyan: #38bdf8;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --crimson: #ef4444;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      user-select: none;
+    }
+
+    #canvas-wrap {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+    }
+
+    .scanline {
+      position: fixed;
+      inset: 0;
+      background: repeating-linear-gradient(
+        to bottom,
+        transparent 0px,
+        transparent 2px,
+        rgba(0, 0, 0, 0.22) 3px,
+        rgba(0, 0, 0, 0.22) 4px
+      );
+      pointer-events: none;
+      z-index: 2;
+      opacity: 0.4;
+    }
+
+    .hud-top {
+      position: fixed;
+      top: 14px;
+      left: 14px;
+      right: 14px;
+      z-index: 3;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      pointer-events: none;
+    }
+
+    .card {
+      pointer-events: auto;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(10px);
+      border-radius: 6px;
+      padding: 12px 16px;
+      box-shadow: 0 12px 35px rgba(0, 0, 0, 0.7);
+    }
+
+    .title-card {
+      max-width: 440px;
+    }
+
+    .kicker {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.72rem;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--emerald);
+      margin-bottom: 4px;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--emerald);
+      box-shadow: 0 0 10px var(--emerald);
+      animation: pulse 1.4s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.75); }
+    }
+
+    h1 {
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      font-size: 1.08rem;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      text-transform: uppercase;
+      color: #f8fafc;
+      margin-bottom: 4px;
+    }
+
+    .subtitle {
+      font-size: 0.76rem;
+      line-height: 1.45;
+      color: var(--muted);
+    }
+
+    .telemetry-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(115px, 1fr));
+      gap: 12px;
+    }
+
+    .metric span.lbl {
+      display: block;
+      font-size: 0.66rem;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 3px;
+    }
+
+    .metric span.val {
+      font-size: 0.92rem;
+      font-weight: 700;
+      color: var(--cyan);
+    }
+
+    .metric.anomaly span.val {
+      color: var(--emerald);
+    }
+
+    .metric.risk span.val {
+      color: var(--amber);
+    }
+
+    .hud-bottom {
+      position: fixed;
+      bottom: 14px;
+      left: 14px;
+      right: 14px;
+      z-index: 3;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 12px;
+      pointer-events: none;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 16px;
+      max-width: 780px;
+    }
+
+    .slider-group {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      min-width: 170px;
+    }
+
+    .slider-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.72rem;
+      color: #cbd5e1;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--cyan);
+      cursor: pointer;
+    }
+
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    button, a.back-btn {
+      font-family: inherit;
+      font-size: 0.74rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      padding: 9px 12px;
+      border-radius: 4px;
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      background: rgba(56, 189, 248, 0.1);
+      color: #e0f2fe;
+      cursor: pointer;
+      text-decoration: none;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+
+    button:hover, a.back-btn:hover {
+      background: var(--cyan);
+      color: #030712;
+    }
+
+    button.ignite-btn {
+      border-color: rgba(16, 185, 129, 0.65);
+      background: rgba(16, 185, 129, 0.16);
+      color: #d1fae5;
+    }
+
+    button.ignite-btn:hover {
+      background: var(--emerald);
+      color: #02130c;
+    }
+
+    button.danger-btn {
+      border-color: rgba(239, 68, 68, 0.6);
+      background: rgba(239, 68, 68, 0.14);
+      color: #fee2e2;
+    }
+
+    button.danger-btn:hover {
+      background: var(--crimson);
+      color: #ffffff;
+    }
+
+    #status-banner {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 4;
+      background: rgba(3, 5, 10, 0.92);
+      border: 1px solid var(--crimson);
+      padding: 18px 26px;
+      border-radius: 6px;
+      text-align: center;
+      display: none;
+      box-shadow: 0 0 50px rgba(239, 68, 68, 0.45);
+    }
+
+    #status-banner h2 {
+      font-family: system-ui, sans-serif;
+      color: var(--crimson);
+      font-size: 1.15rem;
+      margin-bottom: 6px;
+      text-transform: uppercase;
+    }
+
+    #status-banner p {
+      font-size: 0.8rem;
+      color: #cbd5e1;
+      margin-bottom: 12px;
+    }
+
+    @media (max-width: 720px) {
+      .telemetry-grid {
+        grid-template-columns: repeat(3, 1fr);
+        width: 100%;
+      }
+      .title-card {
+        max-width: 100%;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-wrap"></div>
+  <div class="scanline" aria-hidden="true"></div>
+
+  <div class="hud-top">
+    <div class="card title-card">
+      <div class="kicker"><span class="dot" id="status-dot"></span><span id="chamber-state">QUANTUM FOAM // READY TO IGNITE</span></div>
+      <h1>Buồng Bọt Lượng Tử</h1>
+      <p class="subtitle">Bấm <strong>Kích Hoạt Bọt Vũ Trụ</strong> để chọn ngẫu nhiên một bọt sủi rồi để nó tự phình to.</p>
+    </div>
+
+    <div class="card">
+      <div class="telemetry-grid">
+        <div class="metric anomaly">
+          <span class="lbl">Bọt vũ trụ</span>
+          <span class="val" id="val-count">0</span>
+        </div>
+        <div class="metric">
+          <span class="lbl">Bán kính lớn nhất</span>
+          <span class="val" id="val-radius">0.00</span>
+        </div>
+        <div class="metric risk">
+          <span class="lbl">Thời gian mô phỏng</span>
+          <span class="val" id="val-simtime">0.00 s</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="status-banner">
+    <h2>Buồng Bọt Đã Reset</h2>
+    <p>Toàn bộ các bọt vũ trụ đang giãn nở đã xẹp về trạng thái ban đầu.</p>
+    <button onclick="resetChamber()">Khởi Động Lại Buồng</button>
+  </div>
+
+  <div class="hud-bottom">
+    <div class="card controls">
+      <div class="slider-group">
+        <div class="slider-head">
+          <span>Thời gian (Time)</span>
+          <span id="lbl-time">1.00×</span>
+        </div>
+        <input type="range" id="slider-time" min="0" max="3" step="0.05" value="1.0" />
+      </div>
+
+      <div class="slider-group">
+        <div class="slider-head">
+          <span>Thăng giáng bọt (δE)</span>
+          <span id="lbl-amp">1.00×</span>
+        </div>
+        <input type="range" id="slider-amp" min="0.2" max="2.5" step="0.05" value="1.0" />
+      </div>
+
+      <div class="btn-row">
+        <button class="ignite-btn" id="btn-ignite">Kích Hoạt Bọt Vũ Trụ</button>
+        <button class="danger-btn" id="btn-reset">Xóa Bọt Vũ Trụ</button>
+      </div>
+    </div>
+
+    <div class="card" style="padding: 9px 12px;">
+      <a class="back-btn" href="index.html">&lt;&lt; Terminal</a>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script>
+    const wrap = document.getElementById("canvas-wrap");
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x03050a, 0.026);
+
+    const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 220);
+    camera.position.set(0, 8.5, 19);
+    camera.lookAt(0, 0, 0);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    wrap.appendChild(renderer.domElement);
+
+    scene.add(new THREE.AmbientLight(0x1e293b, 1.5));
+    const coreLight = new THREE.PointLight(0x10b981, 3.4, 38);
+    coreLight.position.set(0, 2, 0);
+    scene.add(coreLight);
+
+    const rimLight = new THREE.PointLight(0x38bdf8, 1.8, 50);
+    rimLight.position.set(-10, 12, 10);
+    scene.add(rimLight);
+
+    // 1. Lưới không-thời gian
+    const planeGeo = new THREE.PlaneGeometry(54, 54, 100, 100);
+    planeGeo.rotateX(-Math.PI / 2);
+    const basePositions = Float32Array.from(planeGeo.attributes.position.array);
+
+    const planeMat = new THREE.MeshStandardMaterial({
+      color: 0x0ea5e9,
+      emissive: 0x082f49,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.24
+    });
+    const foamMesh = new THREE.Mesh(planeGeo, planeMat);
+    foamMesh.position.y = -1.6;
+    scene.add(foamMesh);
+
+    // 2. Các bọt lượng tử nhỏ sinh diệt liên tục
+    const BUBBLE_COUNT = 220;
+    const bubbleGeo = new THREE.IcosahedronGeometry(1, 1);
+    const bubbleMat = new THREE.MeshBasicMaterial({
+      color: 0xf59e0b,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.55
+    });
+    const bubbleInst = new THREE.InstancedMesh(bubbleGeo, bubbleMat, BUBBLE_COUNT);
+    scene.add(bubbleInst);
+
+    const bubbles = [];
+    const dummy = new THREE.Object3D();
+
+    function spawnBubble(b) {
+      const angle = Math.random() * Math.PI * 2;
+      const dist = 2.0 + Math.random() * 17.5;
+      b.x = Math.cos(angle) * dist;
+      b.z = Math.sin(angle) * dist;
+      b.y = (Math.random() - 0.5) * 3.8;
+      b.maxScale = 0.16 + Math.random() * 0.52;
+      b.life = 0;
+      b.duration = 0.3 + Math.random() * 0.9;
+      b.rotSpeed = (Math.random() - 0.5) * 4;
+    }
+
+    for (let i = 0; i < BUBBLE_COUNT; i++) {
+      const b = {};
+      spawnBubble(b);
+      b.life = Math.random() * b.duration;
+      bubbles.push(b);
+    }
+
+    // 3. Các bọt vũ trụ được kích hoạt và tự phình to lên
+    const cosmicBubbles = [];
+    const cosmicGroup = new THREE.Group();
+    scene.add(cosmicGroup);
+
+    const cosmicCoreGeo = new THREE.IcosahedronGeometry(1, 3);
+    const cosmicWireGeo = new THREE.IcosahedronGeometry(1.12, 2);
+
+    function igniteRandomBubble() {
+      // Chọn một bọt đang tồn tại làm hạt giống vũ trụ
+      const pick = bubbles[Math.floor(Math.random() * bubbles.length)];
+      const group = new THREE.Group();
+      group.position.set(pick.x, pick.y, pick.z);
+
+      const coreMat = new THREE.MeshPhysicalMaterial({
+        color: 0x10b981,
+        emissive: 0x059669,
+        emissiveIntensity: 0.7,
+        roughness: 0.18,
+        metalness: 0.1,
+        transparent: true,
+        opacity: 0.42
+      });
+      const coreMesh = new THREE.Mesh(cosmicCoreGeo, coreMat);
+      group.add(coreMesh);
+
+      const wireMat = new THREE.MeshBasicMaterial({
+        color: 0x6ee7b7,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.55
+      });
+      const wireMesh = new THREE.Mesh(cosmicWireGeo, wireMat);
+      group.add(wireMesh);
+
+      cosmicGroup.add(group);
+      cosmicBubbles.push({
+        group,
+        coreMesh,
+        wireMesh,
+        radius: Math.max(0.25, pick.maxScale * 0.8),
+        growRate: 0.65 + Math.random() * 0.55,
+        maxRadius: 6.2 + Math.random() * 2.8,
+        rotY: (Math.random() - 0.5) * 0.45
+      });
+    }
+
+    // Trạng thái điều khiển
+    let timeScale = 1.0;
+    let foamAmp = 1.0;
+    let simTime = 0;
+
+    // Xoay & zoom camera
+    let isDragging = false;
+    let prevX = 0;
+    let prevY = 0;
+    let camYaw = 0;
+    let camPitch = 0.44;
+    let camDist = 20.5;
+
+    renderer.domElement.addEventListener("pointerdown", (e) => {
+      isDragging = true;
+      prevX = e.clientX;
+      prevY = e.clientY;
+    });
+
+    window.addEventListener("pointerup", () => { isDragging = false; });
+
+    window.addEventListener("pointermove", (e) => {
+      if (!isDragging) return;
+      const dx = e.clientX - prevX;
+      const dy = e.clientY - prevY;
+      prevX = e.clientX;
+      prevY = e.clientY;
+      camYaw -= dx * 0.006;
+      camPitch = Math.max(0.12, Math.min(1.35, camPitch + dy * 0.006));
+    });
+
+    renderer.domElement.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      camDist = Math.max(5.5, Math.min(36, camDist + e.deltaY * 0.014));
+    }, { passive: false });
+
+    // UI Elements
+    const sliderTime = document.getElementById("slider-time");
+    const sliderAmp = document.getElementById("slider-amp");
+    const lblTime = document.getElementById("lbl-time");
+    const lblAmp = document.getElementById("lbl-amp");
+    const valCount = document.getElementById("val-count");
+    const valRadius = document.getElementById("val-radius");
+    const valSimtime = document.getElementById("val-simtime");
+    const statusBanner = document.getElementById("status-banner");
+    const chamberState = document.getElementById("chamber-state");
+
+    sliderTime.addEventListener("input", () => {
+      timeScale = parseFloat(sliderTime.value);
+      lblTime.textContent = timeScale.toFixed(2) + "×";
+    });
+
+    sliderAmp.addEventListener("input", () => {
+      foamAmp = parseFloat(sliderAmp.value);
+      lblAmp.textContent = foamAmp.toFixed(2) + "×";
+    });
+
+    document.getElementById("btn-ignite").addEventListener("click", () => {
+      statusBanner.style.display = "none";
+      igniteRandomBubble();
+      chamberState.textContent = "COSMIC BUBBLE // EXPANDING";
+    });
+
+    document.getElementById("btn-reset").addEventListener("click", () => {
+      clearCosmicBubbles();
+      statusBanner.style.display = "block";
+    });
+
+    function clearCosmicBubbles() {
+      while (cosmicBubbles.length > 0) {
+        const item = cosmicBubbles.pop();
+        cosmicGroup.remove(item.group);
+        item.coreMesh.material.dispose();
+        item.wireMesh.material.dispose();
+      }
+      chamberState.textContent = "QUANTUM FOAM // READY TO IGNITE";
+    }
+
+    window.resetChamber = function () {
+      clearCosmicBubbles();
+      statusBanner.style.display = "none";
+    };
+
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const rawDt = Math.min(clock.getDelta(), 0.05);
+      const dt = rawDt * timeScale;
+      simTime += dt;
+
+      if (!isDragging) camYaw += rawDt * 0.06;
+      const targetX = Math.sin(camYaw) * Math.cos(camPitch) * camDist;
+      const targetY = Math.sin(camPitch) * camDist;
+      const targetZ = Math.cos(camYaw) * Math.cos(camPitch) * camDist;
+      camera.position.lerp(new THREE.Vector3(targetX, targetY, targetZ), 0.1);
+      camera.lookAt(0, 0, 0);
+
+      // 1. Lưới không-thời gian: uốn gợn theo thời gian & phình dưới các bọt vũ trụ
+      const pos = planeGeo.attributes.position.array;
+      for (let i = 0; i < pos.length; i += 3) {
+        const x = basePositions[i];
+        const z = basePositions[i + 2];
+        let y = Math.sin(x * 0.45 + simTime * 2.6) * Math.cos(z * 0.45 - simTime * 2.2) * 0.42 * foamAmp;
+
+        for (let k = 0; k < cosmicBubbles.length; k++) {
+          const cb = cosmicBubbles[k];
+          const dx = x - cb.group.position.x;
+          const dz = z - cb.group.position.z;
+          const d2 = dx * dx + dz * dz;
+          const sigma2 = Math.max(1.2, cb.radius * cb.radius * 0.65);
+          y -= Math.exp(-d2 / sigma2) * Math.min(2.4, cb.radius * 0.35);
+        }
+        pos[i + 1] = y;
+      }
+      planeGeo.attributes.position.needsUpdate = true;
+
+      // 2. Bọt lượng tử nhỏ
+      for (let i = 0; i < BUBBLE_COUNT; i++) {
+        const b = bubbles[i];
+        b.life += dt * (0.75 + foamAmp * 0.75);
+        if (b.life >= b.duration) {
+          spawnBubble(b);
+        }
+        const progress = b.life / b.duration;
+        const scale = Math.sin(progress * Math.PI) * b.maxScale * (0.7 + foamAmp * 0.35);
+        dummy.position.set(b.x, b.y + Math.sin(simTime * 4.5 + i) * 0.14, b.z);
+        dummy.rotation.set(simTime * b.rotSpeed, simTime * b.rotSpeed * 0.7, 0);
+        dummy.scale.setScalar(Math.max(0.001, scale));
+        dummy.updateMatrix();
+        bubbleInst.setMatrixAt(i, dummy.matrix);
+      }
+      bubbleInst.instanceMatrix.needsUpdate = true;
+
+      // 3. Các bọt vũ trụ tự lớn lên
+      let maxR = 0;
+      for (let i = 0; i < cosmicBubbles.length; i++) {
+        const cb = cosmicBubbles[i];
+        cb.radius = Math.min(cb.maxRadius, cb.radius + dt * cb.growRate);
+        if (cb.radius > maxR) maxR = cb.radius;
+
+        cb.group.scale.setScalar(cb.radius);
+        cb.coreMesh.rotation.y += dt * cb.rotY;
+        cb.wireMesh.rotation.y -= dt * cb.rotY * 0.7;
+      }
+
+      // 4. Cập nhật HUD
+      valCount.textContent = String(cosmicBubbles.length);
+      valRadius.textContent = maxR.toFixed(2);
+      valSimtime.textContent = simTime.toFixed(2) + " s";
+
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener("resize", () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    animate();
+  </script>
+</body>
+</html>
