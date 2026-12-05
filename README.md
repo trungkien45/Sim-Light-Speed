@@ -4,7 +4,7 @@ Bộ mô phỏng tương đối tính tốc độ ánh sáng chạy hoàn toàn 
 
 ## Các mô phỏng
 
-### [Mô phỏng vận tốc tức thời](./sim-instant.html)
+### [Mô phỏng vận tốc tức thời](./instant.html)
 
 Điều chỉnh trực tiếp vận tốc tàu theo hệ số `β = v/c` để quan sát:
 
@@ -14,7 +14,7 @@ Bộ mô phỏng tương đối tính tốc độ ánh sáng chạy hoàn toàn 
 - Hiệu ứng quang học khi tàu tiến gần vận tốc ánh sáng
 - Các mức vận tốc mẫu từ nghỉ đến `c`
 
-### [Mô phỏng gia tốc](./sim-accel.html)
+### [Mô phỏng gia tốc](./rindler.html)
 
 Điều khiển gia tốc tích lũy và chuyển động hypebol:
 
@@ -29,8 +29,8 @@ Bộ mô phỏng tương đối tính tốc độ ánh sáng chạy hoàn toàn 
 Không cần cài đặt build tool. Mở trực tiếp một trong hai file HTML bằng trình duyệt:
 
 ```text
-sim-instant.html
-sim-accel.html
+instant.html
+rindler.html
 ```
 
 Để tránh hạn chế của trình duyệt đối với tài nguyên ngoài và chạy ổn định hơn, có thể dùng máy chủ tĩnh:
@@ -41,8 +41,9 @@ python -m http.server 8000
 
 Sau đó truy cập:
 
-- <http://localhost:8000/sim-instant.html>
-- <http://localhost:8000/sim-accel.html>
+- <http://localhost:8000/index.html>
+- <http://localhost:8000/instant.html>
+- <http://localhost:8000/rindler.html>
 
 ## Điều khiển chung
 
