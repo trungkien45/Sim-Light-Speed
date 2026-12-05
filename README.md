@@ -4,6 +4,10 @@ Bộ mô phỏng tương đối tính tốc độ ánh sáng chạy hoàn toàn 
 
 ## Các mô phỏng
 
+### [Mô phỏng đường hầm lượng tử](./Quantum_Tunneling.html)
+
+Quan sát hạt lượng tử trong buồng sóng và thực hiện phép đo để mô phỏng xác suất xuyên hầm qua hàng rào thế năng.
+
 ### [Mô phỏng vận tốc tức thời](./instant.html)
 
 Điều chỉnh trực tiếp vận tốc tàu theo hệ số `β = v/c` để quan sát:
@@ -24,13 +28,24 @@ Bộ mô phỏng tương đối tính tốc độ ánh sáng chạy hoàn toàn 
 - Quan sát độ co ngắn không gian, độ nhanh và chân trời Rindler
 - Lộ trình mẫu đến Alpha Centauri
 
+### [Bọt lượng tử và bọt vũ trụ](./foam.html)
+
+Quan sát các bọt lượng tử sinh diệt trên lưới không-thời gian và kích hoạt bọt vũ trụ để xem nó phình lớn. Có thể điều chỉnh tốc độ mô phỏng, biên độ thăng giáng và xoay/zoom góc nhìn.
+
+### [Bọt lượng tử với Big Freeze](./foam1.html)
+
+Phiên bản mở rộng của mô phỏng bọt: bọt vũ trụ có thể nguội dần, đổi màu, mờ đi và tan vào lưới không-thời gian. Có nút **Big Freeze** để bắt đầu quá trình này và chỉ số nhiệt độ lõi.
+
 ## Chạy dự án
 
-Không cần cài đặt build tool. Mở trực tiếp một trong hai file HTML bằng trình duyệt:
+Không cần cài đặt build tool. Có thể mở trực tiếp các file HTML bằng trình duyệt:
 
 ```text
 instant.html
 rindler.html
+Quantum_Tunneling.html
+foam.html
+foam1.html
 ```
 
 Để tránh hạn chế của trình duyệt đối với tài nguyên ngoài và chạy ổn định hơn, có thể dùng máy chủ tĩnh:
@@ -44,6 +59,9 @@ Sau đó truy cập:
 - <http://localhost:8000/index.html>
 - <http://localhost:8000/instant.html>
 - <http://localhost:8000/rindler.html>
+- <http://localhost:8000/Quantum_Tunneling.html>
+- <http://localhost:8000/foam.html>
+- <http://localhost:8000/foam1.html>
 
 ## Điều khiển chung
 
