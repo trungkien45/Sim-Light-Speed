@@ -1,0 +1,821 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mô Phỏng Du Hành Tốc Độ Ánh Sáng (v → c)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #02040a;
+            font-family: 'Inter', sans-serif;
+            color: #e2e8f0;
+        }
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            z-index: 1;
+            cursor: grab;
+        }
+        #canvas-container:active {
+            cursor: grabbing;
+        }
+        .mono {
+            font-family: 'JetBrains Mono', monospace;
+        }
+        /* Thanh trượt tùy chỉnh */
+        input[type=range] {
+            -webkit-appearance: none;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            height: 8px;
+            border-radius: 999px;
+            background: linear-gradient(90deg, #334155 0%, #3b82f6 55%, #8b5cf6 85%, #f43f5e 100%);
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 20px;
+            width: 20px;
+            border-radius: 50%;
+            background: #ffffff;
+            border: 3px solid #38bdf8;
+            box-shadow: 0 0 14px rgba(56, 189, 248, 0.9);
+            margin-top: -6px;
+            cursor: pointer;
+            transition: transform 0.15s ease;
+        }
+        input[type=range]::-webkit-slider-thumb:hover {
+            transform: scale(1.18);
+        }
+        .glass-panel {
+            background: rgba(8, 13, 28, 0.72);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(148, 163, 184, 0.18);
+            box-shadow: 0 12px 35px rgba(0, 0, 0, 0.55);
+        }
+        .photon-flash {
+            animation: pulseGlow 2.4s infinite ease-in-out;
+        }
+        @keyframes pulseGlow {
+            0%, 100% { box-shadow: 0 0 18px rgba(168, 85, 247, 0.45); }
+            50% { box-shadow: 0 0 34px rgba(56, 189, 248, 0.85); }
+        }
+        /* Tùy chỉnh thanh cuộn cho bảng thông tin trên màn hình nhỏ */
+        ::-webkit-scrollbar {
+            width: 4px;
+            height: 4px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.3);
+            border-radius: 999px;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Canvas 3D WebGL -->
+    <div id="canvas-container"></div>
+
+    <!-- Lớp phủ hiệu ứng kỳ dị Photon khi chạm trần c -->
+    <div id="photon-overlay" class="fixed inset-0 pointer-events-none z-10 opacity-0 transition-opacity duration-700 flex items-center justify-center">
+        <div class="w-40 h-40 sm:w-64 sm:h-64 rounded-full bg-white/95 blur-2xl animate-pulse"></div>
+        <div class="absolute w-72 h-72 sm:w-[28rem] sm:h-[28rem] rounded-full border border-cyan-300/60 blur-md"></div>
+    </div>
+
+    <!-- Tâm ngắm định hướng tàu (Crosshair & Vector hướng bay) -->
+    <div id="reticle" class="fixed inset-0 pointer-events-none z-10 flex items-center justify-center">
+        <div class="relative w-12 h-12 flex items-center justify-center opacity-50">
+            <div class="w-1.5 h-1.5 rounded-full bg-cyan-300"></div>
+            <div class="absolute inset-0 rounded-full border border-cyan-400/40"></div>
+        </div>
+    </div>
+
+    <!-- Nút bật/tắt HUD & Chỉ báo hướng nhìn -->
+    <div class="fixed top-3 left-3 right-3 z-30 flex items-center justify-between gap-2 pointer-events-none">
+        <div class="glass-panel rounded-2xl px-3.5 py-2 flex items-center gap-3 pointer-events-auto">
+            <div class="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-ping"></div>
+            <div>
+                <h1 class="text-xs sm:text-sm font-bold tracking-wide text-white uppercase">Tương Đối Tính Hẹp 3D</h1>
+                <p id="look-direction-label" class="text-[11px] text-cyan-300 mono">Hướng nhìn: PHÍA TRƯỚC (0°)</p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-2 pointer-events-auto">
+            <button id="btn-reset-view" class="glass-panel hover:bg-slate-800/80 active:scale-95 transition px-3 py-2 rounded-xl text-xs font-medium text-slate-200 flex items-center gap-1.5" title="Đưa góc nhìn về phía trước">
+                <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+                <span class="hidden sm:inline">Nhìn phía trước</span>
+            </button>
+            <button id="btn-toggle-hud" class="glass-panel hover:bg-slate-800/80 active:scale-95 transition px-3 py-2 rounded-xl text-xs font-medium text-cyan-300 flex items-center gap-1.5">
+                <svg id="icon-hud" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21"/></svg>
+                <span id="text-toggle-hud">Ẩn HUD</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Toàn bộ giao diện HUD có thể ẩn/hiện -->
+    <div id="hud-wrapper" class="fixed inset-0 z-20 pointer-events-none transition-opacity duration-300">
+
+        <!-- Bảng thông số Vật lý & Đồng hồ Thời gian (Góc trên bên trái & phải) -->
+        <div class="absolute top-16 left-3 right-3 flex flex-col md:flex-row justify-between items-start gap-2.5">
+            
+            <!-- Đồng hồ giãn nở thời gian & Hệ số Lorentz -->
+            <div class="glass-panel rounded-2xl p-3 sm:p-3.5 w-full md:w-auto md:min-w-[310px] pointer-events-auto">
+                <div class="flex items-center justify-between border-b border-slate-700/60 pb-1.5 mb-2">
+                    <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Giãn nở thời gian & Lorentz</span>
+                    <span id="gamma-badge" class="mono text-xs font-bold px-2 py-0.5 rounded-md bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">γ = 1.000</span>
+                </div>
+                <div class="grid grid-cols-2 gap-2.5">
+                    <div class="bg-slate-900/60 rounded-xl p-2 border border-slate-800">
+                        <div class="text-[10px] text-slate-400">Đồng hồ trên tàu (t')</div>
+                        <div id="ship-clock" class="mono text-sm sm:text-base font-bold text-emerald-400 mt-0.5">00:00:00.0</div>
+                        <div id="ship-rate" class="text-[10px] text-emerald-300/80 mono">Tốc độ: 1.000x</div>
+                    </div>
+                    <div class="bg-slate-900/60 rounded-xl p-2 border border-slate-800">
+                        <div class="text-[10px] text-slate-400">Thời gian Vũ trụ (t)</div>
+                        <div id="earth-clock" class="mono text-sm sm:text-base font-bold text-amber-400 mt-0.5">00:00:00.0</div>
+                        <div class="text-[10px] text-slate-400 mono">Hệ quy chiếu nghỉ</div>
+                    </div>
+                </div>
+                <div class="mt-2 flex items-center justify-between text-[11px] text-slate-300 bg-slate-900/40 px-2.5 py-1.5 rounded-lg">
+                    <span>Co ngắn chiều dài phía trước (L/L₀):</span>
+                    <span id="length-contraction-val" class="mono font-bold text-purple-300">100.0%</span>
+                </div>
+            </div>
+
+            <!-- Thẻ giải thích trạng thái vật lý hiện tại -->
+            <div id="physics-card" class="glass-panel rounded-2xl p-3 sm:p-3.5 w-full md:max-w-sm pointer-events-auto transition-all">
+                <div class="flex items-center gap-2 mb-1">
+                    <span id="status-dot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                    <h2 id="physics-title" class="text-xs sm:text-sm font-bold text-white">Trạng thái: Vận tốc thấp (Cổ điển)</h2>
+                </div>
+                <p id="physics-desc" class="text-[11px] sm:text-xs text-slate-300 leading-relaxed">
+                    Kéo chuột hoặc dùng phím mũi tên / WASD để xoay góc nhìn 360°. Tăng vận tốc để quan sát các ngôi sao phía sau bị bẻ cong dồn về phía trước.
+                </p>
+            </div>
+        </div>
+
+        <!-- Bảng điều khiển tốc độ & Preset ở cạnh dưới -->
+        <div class="absolute bottom-3 left-3 right-3 flex justify-center">
+            <div class="glass-panel rounded-2xl p-3 sm:p-4 w-full max-w-3xl pointer-events-auto">
+                
+                <!-- Hàng hiển thị vận tốc v/c và nút tăng giảm tinh chỉnh -->
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                    <div class="flex items-baseline gap-2">
+                        <span class="text-xs text-slate-400 font-medium">Vận tốc tàu:</span>
+                        <span id="beta-display" class="mono text-lg sm:text-2xl font-bold text-cyan-300">0.00000 c</span>
+                        <span id="kms-display" class="mono text-[11px] text-slate-400 hidden sm:inline">(0 km/s)</span>
+                    </div>
+
+                    <div class="flex items-center gap-1.5">
+                        <button id="btn-dec-speed" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 active:scale-95 text-xs font-semibold text-slate-200 border border-slate-700 transition">
+                            − Giảm
+                        </button>
+                        <button id="btn-inc-speed" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 active:scale-95 text-xs font-semibold text-slate-200 border border-slate-700 transition">
+                            + Tăng
+                        </button>
+                        <button id="btn-photon-limit" class="photon-flash px-3 py-1.5 rounded-lg bg-gradient-to-r from-indigo-600 via-purple-600 to-rose-600 hover:brightness-110 active:scale-95 text-xs font-bold text-white shadow-lg transition flex items-center gap-1">
+                            <span>⚡ Chạm trần c (v → 1.0c)</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Thanh trượt phi tuyến (cho phép chỉnh mịn ở vùng 0.99 - 0.99999c) -->
+                <div class="relative mb-3">
+                    <input id="speed-slider" type="range" min="0" max="1000" value="0" class="w-full">
+                    <div class="flex justify-between text-[10px] mono text-slate-400 mt-1 px-0.5">
+                        <span>0c</span>
+                        <span>0.5c</span>
+                        <span>0.9c</span>
+                        <span>0.99c</span>
+                        <span>0.9999c</span>
+                        <span class="text-rose-400 font-bold">c</span>
+                    </div>
+                </div>
+
+                <!-- Các nút chế độ đặt sẵn (Presets) -->
+                <div class="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+                    <button data-preset="0" class="preset-btn px-2 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-[11px] font-medium text-slate-200 border border-slate-700/80 transition">
+                        Đứng yên (0c)
+                    </button>
+                    <button data-preset="0.5" class="preset-btn px-2 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-[11px] font-medium text-slate-200 border border-slate-700/80 transition">
+                        Tàu liên sao (0.5c)
+                    </button>
+                    <button data-preset="0.99" class="preset-btn px-2 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-[11px] font-medium text-cyan-300 border border-cyan-800/60 transition">
+                        Tiệm cận (0.99c)
+                    </button>
+                    <button data-preset="0.9999" class="preset-btn px-2 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-[11px] font-medium text-purple-300 border border-purple-800/60 transition">
+                        Cực hạn (0.9999c)
+                    </button>
+                    <button data-preset="1.0" class="preset-btn col-span-2 sm:col-span-1 px-2 py-1.5 rounded-xl bg-rose-950/70 hover:bg-rose-900/80 text-[11px] font-bold text-rose-300 border border-rose-700/60 transition">
+                        Photon (v → c)
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * MÔ PHỎNG DU HÀNH TỐC ĐỘ ÁNH SÁNG (THUYẾT TƯƠNG ĐỐI HẸP)
+         * -------------------------------------------------------
+         * Các công thức vật lý cốt lõi được áp dụng theo thời gian thực:
+         * 1. Tỉ số vận tốc: β = v / c  (0 <= β < 1, giới hạn photon β -> 1)
+         * 2. Hệ số Lorentz: γ = 1 / sqrt(1 - β²)
+         * 3. Quang sai tương đối tính (Relativistic Aberration):
+         *    cos(θ') = (cos(θ) + β) / (1 + β * cos(θ))
+         *    Với θ là góc giữa hướng tới ngôi sao trong hệ đứng yên và hướng bay (+Z hoặc -Z).
+         *    Khi β -> 1, mọi góc θ < 180° đều bị ép về θ' -> 0° (dồn tụ thành một điểm sáng phía trước).
+         * 4. Hiệu ứng Doppler tương đối tính:
+         *    Hệ số dịch tần số D = γ * (1 + β * cos(θ))
+         *    D > 1: Dịch chuyển xanh (Blueshift) về phía trước.
+         *    D < 1: Dịch chuyển đỏ (Redshift) ở phía sau.
+         * 5. Co ngắn chiều dài (Length Contraction):
+         *    L' = L₀ / γ — các vòng mốc khoảng cách & thiên hà dọc trục bay bị nén dẹt lại.
+         * 6. Giãn nở thời gian (Time Dilation):
+         *    Δt' = Δt / γ — đồng hồ trên tàu chạy chậm hơn đồng hồ vũ trụ, và dừng hẳn khi β = 1.
+         */
+
+        // Trạng thái toàn cục của mô phỏng
+        const state = {
+            beta: 0.0,              // Vận tốc hiện tại v/c (0 -> 0.99999)
+            targetBeta: 0.0,        // Vận tốc mục tiêu để nội suy mượt
+            isPhotonLimit: false,   // Chế độ chạm ngưỡng c (v -> 1.0c)
+            yaw: 0,                 // Góc xoay ngang của camera (rad)
+            pitch: 0,               // Góc ngẩng/cúi của camera (rad)
+            shipTime: 0,            // Thời gian riêng trên tàu t' (giây)
+            universeTime: 0,        // Thời gian hệ quy chiếu đứng yên t (giây)
+            travelDistance: 0,      // Quãng đường đã bay (đơn vị không gian)
+            hudVisible: true,
+            keys: {}
+        };
+
+        // Khởi tạo Three.js Scene, Camera, Renderer
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x02040a);
+
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.05, 5000);
+        camera.position.set(0, 0, 0);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        container.appendChild(renderer.domElement);
+
+        // ==========================================
+        // 1. TẠO BẦU TRỜI SAO TƯƠNG ĐỐI TÍNH (SHADER)
+        // ==========================================
+        // Dùng Custom ShaderMaterial để tính toán chính xác Quang sai ánh sáng & Doppler
+        // cho hàng nghìn ngôi sao ở 60fps mà không nghẽn CPU.
+        const STAR_COUNT = 5500;
+        const starGeo = new THREE.BufferGeometry();
+        const starDirs = new Float32Array(STAR_COUNT * 3);     // Vector đơn vị hướng sao trong hệ nghỉ
+        const starBaseColors = new Float32Array(STAR_COUNT * 3);
+        const starSizes = new Float32Array(STAR_COUNT);
+
+        for (let i = 0; i < STAR_COUNT; i++) {
+            // Phân bố đều trên mặt cầu thiên cầu
+            const u = Math.random();
+            const v = Math.random();
+            const theta = 2 * Math.PI * u;
+            const phi = Math.acos(2 * v - 1);
+
+            // Quy ước: Hướng bay của tàu là trục -Z (0, 0, -1)
+            const x = Math.sin(phi) * Math.cos(theta);
+            const y = Math.sin(phi) * Math.sin(theta);
+            const z = Math.cos(phi);
+
+            starDirs[i * 3] = x;
+            starDirs[i * 3 + 1] = y;
+            starDirs[i * 3 + 2] = z;
+
+            // Nhiệt độ màu sao tự nhiên (từ cam ấm, trắng đến xanh nhạt)
+            const temp = Math.random();
+            const col = new THREE.Color();
+            if (temp < 0.25) col.setHSL(0.08, 0.85, 0.72);      // Sao cam/vàng
+            else if (temp < 0.75) col.setHSL(0.14, 0.2, 0.95);  // Sao trắng
+            else col.setHSL(0.58, 0.75, 0.82);                  // Sao xanh trắng
+
+            starBaseColors[i * 3] = col.r;
+            starBaseColors[i * 3 + 1] = col.g;
+            starBaseColors[i * 3 + 2] = col.b;
+
+            starSizes[i] = 1.2 + Math.pow(Math.random(), 3) * 3.8;
+        }
+
+        starGeo.setAttribute('position', new THREE.BufferAttribute(starDirs, 3));
+        starGeo.setAttribute('aColor', new THREE.BufferAttribute(starBaseColors, 3));
+        starGeo.setAttribute('aSize', new THREE.BufferAttribute(starSizes, 1));
+
+        const starShaderMaterial = new THREE.ShaderMaterial({
+            uniforms: {
+                uBeta: { value: 0.0 },
+                uGamma: { value: 1.0 },
+                uPixelRatio: { value: renderer.getPixelRatio() }
+            },
+            vertexShader: `
+                attribute vec3 aColor;
+                attribute float aSize;
+                uniform float uBeta;
+                uniform float uGamma;
+                uniform float uPixelRatio;
+
+                varying vec3 vColor;
+                varying float vAlpha;
+
+                // Hàm chuyển đổi dịch chuyển Doppler sang sắc thái màu trực quan
+                vec3 applyDopplerColor(vec3 baseCol, float dopplerFactor) {
+                    // dopplerFactor > 1: Blueshift (xanh lam -> tím -> trắng rực)
+                    // dopplerFactor < 1: Redshift (cam -> đỏ thẫm -> hồng ngoại tối)
+                    if (dopplerFactor >= 1.0) {
+                        float shift = clamp((dopplerFactor - 1.0) / 3.5, 0.0, 1.0);
+                        vec3 blueShiftCol = vec3(0.35, 0.75, 1.0);
+                        vec3 uvWhiteCol = vec3(0.85, 0.92, 1.0);
+                        vec3 c = mix(baseCol, blueShiftCol, smoothstep(0.0, 0.55, shift));
+                        c = mix(c, uvWhiteCol, smoothstep(0.55, 1.0, shift));
+                        // Tăng cường độ sáng (Relativistic Beaming)
+                        return c * (1.0 + shift * 1.4);
+                    } else {
+                        float shift = clamp((1.0 - dopplerFactor) / 0.85, 0.0, 1.0);
+                        vec3 redShiftCol = vec3(0.95, 0.18, 0.08);
+                        vec3 darkIrCol = vec3(0.25, 0.02, 0.02);
+                        vec3 c = mix(baseCol, redShiftCol, smoothstep(0.0, 0.6, shift));
+                        c = mix(c, darkIrCol, smoothstep(0.6, 1.0, shift));
+                        return c;
+                    }
+                }
+
+                void main() {
+                    // Hướng bay của tàu là -Z => cos(theta) = -position.z
+                    float cosTheta = -position.z;
+
+                    // Công thức Quang sai tương đối tính (Relativistic Aberration):
+                    // cos(theta') = (cos(theta) + beta) / (1 + beta * cos(theta))
+                    float denom = max(1.0 + uBeta * cosTheta, 0.00001);
+                    float cosThetaPrime = (cosTheta + uBeta) / denom;
+                    cosThetaPrime = clamp(cosThetaPrime, -1.0, 1.0);
+
+                    // Tính sin(theta') giữ nguyên góc phương vị phi quanh trục Z
+                    float sinTheta = sqrt(max(0.0, 1.0 - cosTheta * cosTheta));
+                    float sinThetaPrime = sqrt(max(0.0, 1.0 - cosThetaPrime * cosThetaPrime));
+
+                    vec2 xyDir = (sinTheta > 0.0001) ? (position.xy / sinTheta) : vec2(0.0);
+                    vec3 aberratedDir = vec3(xyDir * sinThetaPrime, -cosThetaPrime);
+
+                    // Hệ số Doppler tương đối tính: D = gamma * (1 + beta * cos(theta))
+                    float doppler = uGamma * (1.0 + uBeta * cosTheta);
+
+                    vColor = applyDopplerColor(aColor, doppler);
+                    // Độ sáng ngôi sao giảm mạnh ở phía sau và tụ sáng rực ở phía trước
+                    vAlpha = clamp(pow(doppler, 0.65), 0.06, 1.0);
+
+                    // Đặt sao trên thiên cầu bán kính lớn
+                    vec4 mvPosition = modelViewMatrix * vec4(aberratedDir * 900.0, 1.0);
+                    gl_Position = projectionMatrix * mvPosition;
+
+                    // Sao tụ lại phía trước trông sắc và sáng hơn
+                    float sizeBoost = clamp(pow(doppler, 0.35), 0.55, 2.6);
+                    gl_PointSize = aSize * sizeBoost * uPixelRatio;
+                }
+            `,
+            fragmentShader: `
+                varying vec3 vColor;
+                varying float vAlpha;
+
+                void main() {
+                    vec2 coord = gl_PointCoord - vec2(0.5);
+                    float dist = length(coord);
+                    if (dist > 0.5) discard;
+
+                    // Quầng sáng mềm quanh tâm ngôi sao
+                    float glow = exp(-dist * dist * 14.0);
+                    gl_FragColor = vec4(vColor, glow * vAlpha);
+                }
+            `,
+            transparent: true,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending
+        });
+
+        const starField = new THREE.Points(starGeo, starShaderMaterial);
+        starField.frustumCulled = false;
+        scene.add(starField);
+
+        // ==========================================
+        // 2. HÀNH LANG VÒNG MỐC & THIÊN HÀ (CO NGẮN CHIỀU DÀI)
+        // ==========================================
+        // Tạo các vòng mốc không gian và cụm tinh vân/thiên hà dọc theo trục đường bay (-Z)
+        // Khi vận tốc tăng, khoảng cách giữa các vòng co lại theo L' = L0 / gamma.
+        const tunnelGroup = new THREE.Group();
+        scene.add(tunnelGroup);
+
+        const RING_COUNT = 36;
+        const RING_SPACING = 60; // Khoảng cách nghỉ L₀
+        const rings = [];
+
+        const ringGeometry = new THREE.TorusGeometry(14, 0.14, 12, 64);
+
+        for (let i = 0; i < RING_COUNT; i++) {
+            const mat = new THREE.MeshBasicMaterial({
+                color: 0x38bdf8,
+                transparent: true,
+                opacity: 0.32
+            });
+            const ring = new THREE.Mesh(ringGeometry, mat);
+            // Phân bố đều từ phía sau (+Z) tới phía trước (-Z)
+            const baseZ = (i - RING_COUNT / 2) * RING_SPACING;
+            ring.userData = { baseZ, index: i };
+            tunnelGroup.add(ring);
+            rings.push(ring);
+        }
+
+        // Tạo các cụm tinh vân / thiên hà 3D dọc hành lang bay để cảm nhận chiều sâu & co ngắn
+        const GALAXY_COUNT = 28;
+        const galaxies = [];
+        const galaxyGeo = new THREE.SphereGeometry(1, 16, 16);
+
+        for (let i = 0; i < GALAXY_COUNT; i++) {
+            const isLeft = i % 2 === 0;
+            const angle = (i * 1.7) % (Math.PI * 2);
+            const radius = 24 + (i % 5) * 11;
+            const x = Math.cos(angle) * radius * (isLeft ? 1 : -1);
+            const y = Math.sin(angle) * radius;
+            const baseZ = -i * 85 - 40;
+
+            const galGroup = new THREE.Group();
+            const coreMat = new THREE.MeshBasicMaterial({
+                color: i % 3 === 0 ? 0xa855f7 : (i % 3 === 1 ? 0x38bdf8 : 0xf59e0b),
+                transparent: true,
+                opacity: 0.45,
+                blending: THREE.AdditiveBlending
+            });
+            const core = new THREE.Mesh(galaxyGeo, coreMat);
+            core.scale.set(5.5, 5.5, 5.5);
+            galGroup.add(core);
+
+            // Đĩa thiên hà
+            const diskGeo = new THREE.RingGeometry(4, 13, 32);
+            const diskMat = new THREE.MeshBasicMaterial({
+                color: coreMat.color,
+                side: THREE.DoubleSide,
+                transparent: true,
+                opacity: 0.22,
+                blending: THREE.AdditiveBlending
+            });
+            const disk = new THREE.Mesh(diskGeo, diskMat);
+            disk.rotation.x = Math.PI / 2.4;
+            galGroup.add(disk);
+
+            galGroup.position.set(x, y, baseZ);
+            galGroup.userData = { baseZ, coreMat, diskMat, baseColor: coreMat.color.clone() };
+            tunnelGroup.add(galGroup);
+            galaxies.push(galGroup);
+        }
+
+        // ==========================================
+        // 3. ĐIỀU KHIỂN GÓC NHÌN 360° (CHUỘT, CẢM ỨNG, PHÍM)
+        // ==========================================
+        let isDragging = false;
+        let prevPointer = { x: 0, y: 0 };
+
+        function onPointerDown(x, y) {
+            isDragging = true;
+            prevPointer = { x, y };
+        }
+
+        function onPointerMove(x, y) {
+            if (!isDragging) return;
+            const dx = x - prevPointer.x;
+            const dy = y - prevPointer.y;
+            prevPointer = { x, y };
+
+            state.yaw -= dx * 0.0042;
+            state.pitch -= dy * 0.0042;
+            state.pitch = Math.max(-Math.PI * 0.48, Math.min(Math.PI * 0.48, state.pitch));
+        }
+
+        function onPointerUp() {
+            isDragging = false;
+        }
+
+        container.addEventListener('mousedown', (e) => onPointerDown(e.clientX, e.clientY));
+        window.addEventListener('mousemove', (e) => onPointerMove(e.clientX, e.clientY));
+        window.addEventListener('mouseup', onPointerUp);
+
+        container.addEventListener('touchstart', (e) => {
+            if (e.touches.length === 1) {
+                onPointerDown(e.touches[0].clientX, e.touches[0].clientY);
+            }
+        }, { passive: true });
+        window.addEventListener('touchmove', (e) => {
+            if (e.touches.length === 1) {
+                onPointerMove(e.touches[0].clientX, e.touches[0].clientY);
+            }
+        }, { passive: true });
+        window.addEventListener('touchend', onPointerUp);
+
+        window.addEventListener('keydown', (e) => {
+            state.keys[e.code] = true;
+        });
+        window.addEventListener('keyup', (e) => {
+            state.keys[e.code] = false;
+        });
+
+        // ==========================================
+        // 4. ÁNH XẠ THANH TRƯỢT PHI TUYẾN & PRESET
+        // ==========================================
+        // Giúp người dùng điều chỉnh mượt mà cả ở dải tốc độ thấp lẫn vùng sát c (0.99 -> 0.99999)
+        function sliderToBeta(val) {
+            const t = val / 1000;
+            if (t <= 0) return 0;
+            if (t >= 1) return 0.99999;
+            if (t < 0.5) {
+                // 0 -> 0.5 tương ứng 0c -> 0.9c
+                return (t / 0.5) * 0.9;
+            } else {
+                // 0.5 -> 1.0 tương ứng logarit tiến sát 0.99999c
+                const u = (t - 0.5) / 0.5;
+                return 1.0 - Math.pow(10, -1 - u * 4);
+            }
+        }
+
+        function betaToSlider(beta) {
+            if (beta <= 0) return 0;
+            if (beta >= 0.99999) return 1000;
+            if (beta <= 0.9) {
+                return (beta / 0.9) * 500;
+            } else {
+                const u = (-Math.log10(1.0 - beta) - 1) / 4;
+                return Math.min(1000, Math.max(500, 500 + u * 500));
+            }
+        }
+
+        const speedSlider = document.getElementById('speed-slider');
+        const photonOverlay = document.getElementById('photon-overlay');
+
+        function setSpeedTarget(betaVal, photonMode = false) {
+            state.isPhotonLimit = photonMode;
+            if (photonMode) {
+                state.targetBeta = 0.999995;
+                speedSlider.value = 1000;
+                photonOverlay.style.opacity = '1';
+            } else {
+                state.targetBeta = Math.max(0, Math.min(0.99999, betaVal));
+                speedSlider.value = betaToSlider(state.targetBeta);
+                photonOverlay.style.opacity = '0';
+            }
+        }
+
+        speedSlider.addEventListener('input', (e) => {
+            const val = Number(e.target.value);
+            if (val >= 1000) {
+                setSpeedTarget(1.0, true);
+            } else {
+                setSpeedTarget(sliderToBeta(val), false);
+            }
+        });
+
+        document.getElementById('btn-inc-speed').addEventListener('click', () => {
+            const nextVal = Math.min(1000, Number(speedSlider.value) + 45);
+            if (nextVal >= 1000) setSpeedTarget(1.0, true);
+            else setSpeedTarget(sliderToBeta(nextVal), false);
+        });
+
+        document.getElementById('btn-dec-speed').addEventListener('click', () => {
+            const nextVal = Math.max(0, Number(speedSlider.value) - 45);
+            setSpeedTarget(sliderToBeta(nextVal), false);
+        });
+
+        document.getElementById('btn-photon-limit').addEventListener('click', () => {
+            setSpeedTarget(1.0, true);
+        });
+
+        document.querySelectorAll('.preset-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const p = parseFloat(btn.dataset.preset);
+                if (p >= 1.0) {
+                    setSpeedTarget(1.0, true);
+                } else {
+                    setSpeedTarget(p, false);
+                }
+            });
+        });
+
+        document.getElementById('btn-reset-view').addEventListener('click', () => {
+            state.yaw = 0;
+            state.pitch = 0;
+        });
+
+        const hudWrapper = document.getElementById('hud-wrapper');
+        const textToggleHud = document.getElementById('text-toggle-hud');
+        document.getElementById('btn-toggle-hud').addEventListener('click', () => {
+            state.hudVisible = !state.hudVisible;
+            hudWrapper.style.opacity = state.hudVisible ? '1' : '0';
+            hudWrapper.style.pointerEvents = state.hudVisible ? 'none' : 'none';
+            // Vô hiệu hóa tương tác các nút bên trong khi ẩn
+            hudWrapper.querySelectorAll('.pointer-events-auto').forEach(el => {
+                el.style.pointerEvents = state.hudVisible ? 'auto' : 'none';
+            });
+            textToggleHud.textContent = state.hudVisible ? 'Ẩn HUD' : 'Hiện HUD';
+        });
+
+        // ==========================================
+        // 5. CẬP NHẬT GIAO DIỆN & THÔNG SỐ VẬT LÝ
+        // ==========================================
+        const betaDisplay = document.getElementById('beta-display');
+        const kmsDisplay = document.getElementById('kms-display');
+        const gammaBadge = document.getElementById('gamma-badge');
+        const shipClockEl = document.getElementById('ship-clock');
+        const earthClockEl = document.getElementById('earth-clock');
+        const shipRateEl = document.getElementById('ship-rate');
+        const lengthContractionEl = document.getElementById('length-contraction-val');
+        const lookDirLabel = document.getElementById('look-direction-label');
+        const physicsTitle = document.getElementById('physics-title');
+        const physicsDesc = document.getElementById('physics-desc');
+        const statusDot = document.getElementById('status-dot');
+
+        function formatClock(totalSeconds) {
+            const hrs = Math.floor(totalSeconds / 3600);
+            const mins = Math.floor((totalSeconds % 3600) / 60);
+            const secs = (totalSeconds % 60).toFixed(1).padStart(4, '0');
+            return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${secs}`;
+        }
+
+        function updateHUD(beta, gamma) {
+            // Hiển thị vận tốc
+            if (state.isPhotonLimit) {
+                betaDisplay.textContent = '1.00000 c (Giới hạn)';
+                betaDisplay.className = 'mono text-lg sm:text-2xl font-bold text-rose-400';
+                kmsDisplay.textContent = '(299,792.458 km/s)';
+                gammaBadge.textContent = 'γ → ∞';
+                shipRateEl.textContent = 'Tốc độ: 0.000x (Dừng)';
+                lengthContractionEl.textContent = '0.00% (Sụp đổ về 0)';
+            } else {
+                betaDisplay.textContent = `${beta.toFixed(5)} c`;
+                betaDisplay.className = 'mono text-lg sm:text-2xl font-bold text-cyan-300';
+                const kms = Math.round(beta * 299792.458).toLocaleString('en-US');
+                kmsDisplay.textContent = `(${kms} km/s)`;
+                gammaBadge.textContent = gamma > 999 ? `γ = ${gamma.toFixed(0)}` : `γ = ${gamma.toFixed(3)}`;
+                shipRateEl.textContent = `Tốc độ: ${(1 / gamma).toFixed(3)}x`;
+                lengthContractionEl.textContent = `${(100 / gamma).toFixed(2)}%`;
+            }
+
+            shipClockEl.textContent = formatClock(state.shipTime);
+            earthClockEl.textContent = formatClock(state.universeTime);
+
+            // Tính góc lệch hướng nhìn so với hướng bay phía trước
+            const forward = new THREE.Vector3(0, 0, -1);
+            const lookVec = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(state.pitch, state.yaw, 0, 'YXZ'));
+            const angleDeg = Math.round(THREE.MathUtils.radToDeg(forward.angleTo(lookVec)));
+            let zoneText = 'PHÍA TRƯỚC';
+            if (angleDeg > 135) zoneText = 'PHÍA SAU (REDSHIFT)';
+            else if (angleDeg > 45) zoneText = 'HAI BÊN SƯỜN';
+            lookDirLabel.textContent = `Hướng nhìn: ${zoneText} (${angleDeg}°)`;
+
+            // Cập nhật thẻ giải thích vật lý theo từng dải vận tốc
+            if (state.isPhotonLimit) {
+                statusDot.className = 'w-2 h-2 rounded-full bg-rose-500 animate-ping';
+                physicsTitle.textContent = 'Giới hạn Photon (v → c): Không-thời gian sụp đổ';
+                physicsDesc.textContent = 'Ở ngưỡng vận tốc ánh sáng, chiều dài phía trước co về 0 (L → 0), đồng hồ tàu ngừng trôi (Δt\' = 0) và toàn bộ vũ trụ dồn tụ vào một điểm kỳ dị ánh sáng rực rỡ ngay trước mắt.';
+            } else if (beta >= 0.995) {
+                statusDot.className = 'w-2 h-2 rounded-full bg-purple-400';
+                physicsTitle.textContent = 'Cực hạn tương đối tính (γ > 10)';
+                physicsDesc.textContent = 'Ngay cả những ngôi sao nằm sau lưng tàu cũng bị quang sai bẻ cong kéo về phía trước! Ánh sáng phía trước dịch xanh cực mạnh, trong khi phía sau tối sầm do dịch chuyển đỏ.';
+            } else if (beta >= 0.85) {
+                statusDot.className = 'w-2 h-2 rounded-full bg-cyan-400';
+                physicsTitle.textContent = 'Hiệu ứng Quang sai & Doppler rõ rệt';
+                physicsDesc.textContent = 'Trường nhìn bị bóp méo hướng về tâm phía trước. Các vòng mốc không gian nén dẹt lại theo chiều dọc và chuyển sang sắc xanh tím năng lượng cao.';
+            } else if (beta >= 0.3) {
+                statusDot.className = 'w-2 h-2 rounded-full bg-blue-400';
+                physicsTitle.textContent = 'Chế độ Du hành Liên sao';
+                physicsDesc.textContent = 'Đồng hồ trên tàu bắt đầu chạy chậm hơn đáng kể so với Vũ trụ. Hãy thử xoay góc nhìn ra phía sau để thấy các ngôi sao ngả sang màu đỏ cam (Redshift).';
+            } else {
+                statusDot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+                physicsTitle.textContent = 'Trạng thái: Vận tốc thấp (Cơ học cổ điển)';
+                physicsDesc.textContent = 'Kéo chuột hoặc dùng phím mũi tên / WASD để xoay góc nhìn 360°. Tăng vận tốc để cảm nhận hiện tượng bẻ cong không gian và giãn nở thời gian.';
+            }
+        }
+
+        // ==========================================
+        // 6. VÒNG LẶP MÔ PHỎNG CHÍNH (60 FPS)
+        // ==========================================
+        let lastFrameTime = performance.now();
+
+        function animate(now) {
+            requestAnimationFrame(animate);
+
+            const dt = Math.min((now - lastFrameTime) / 1000, 0.1);
+            lastFrameTime = now;
+
+            // Xử lý xoay camera bằng bàn phím (WASD / Phím mũi tên)
+            const rotSpeed = 1.6 * dt;
+            if (state.keys['ArrowLeft'] || state.keys['KeyA']) state.yaw += rotSpeed;
+            if (state.keys['ArrowRight'] || state.keys['KeyD']) state.yaw -= rotSpeed;
+            if (state.keys['ArrowUp'] || state.keys['KeyW']) state.pitch = Math.min(Math.PI * 0.48, state.pitch + rotSpeed);
+            if (state.keys['ArrowDown'] || state.keys['KeyS']) state.pitch = Math.max(-Math.PI * 0.48, state.pitch - rotSpeed);
+
+            camera.rotation.order = 'YXZ';
+            camera.rotation.y = state.yaw;
+            camera.rotation.x = state.pitch;
+
+            // Nội suy mượt vận tốc β
+            state.beta += (state.targetBeta - state.beta) * Math.min(1, dt * 5.0);
+            const beta = state.beta;
+            const gamma = 1.0 / Math.sqrt(Math.max(1e-11, 1.0 - beta * beta));
+
+            // Cập nhật đồng hồ thời gian (Giãn nở thời gian)
+            const simSpeedFactor = 1.0;
+            if (state.isPhotonLimit && beta > 0.9999) {
+                // Ở giới hạn photon, đồng hồ tàu dừng lại (Δt' = 0), thời gian vũ trụ vẫn trôi
+                state.universeTime += dt * 25.0;
+            } else {
+                state.universeTime += dt * simSpeedFactor * gamma;
+                state.shipTime += dt * simSpeedFactor;
+            }
+
+            // Cập nhật uniform cho Shader bầu trời sao
+            starShaderMaterial.uniforms.uBeta.value = beta;
+            starShaderMaterial.uniforms.uGamma.value = gamma;
+
+            // Cập nhật chuyển động & Co ngắn chiều dài của hành lang vòng mốc + thiên hà
+            const effectiveSpeed = beta * 140.0;
+            state.travelDistance += effectiveSpeed * dt * Math.min(gamma, 12);
+
+            const totalSpan = RING_COUNT * RING_SPACING;
+            const contractionFactor = state.isPhotonLimit ? 0.015 : (1.0 / Math.min(gamma, 45));
+
+            for (let i = 0; i < rings.length; i++) {
+                const ring = rings[i];
+                // Vị trí theo hệ nghỉ tuần hoàn
+                let relZ = ((ring.userData.baseZ + state.travelDistance) % totalSpan);
+                if (relZ > totalSpan / 2) relZ -= totalSpan;
+                if (relZ < -totalSpan / 2) relZ += totalSpan;
+
+                // Áp dụng co ngắn chiều dài L' = L₀ / γ
+                ring.position.z = relZ * contractionFactor;
+
+                // Đổi màu vòng mốc theo Doppler (xanh phía trước, đỏ phía sau)
+                if (ring.position.z < 0) {
+                    const blueMix = Math.min(1, beta * 1.3);
+                    ring.material.color.setHSL(0.55 + blueMix * 0.16, 0.9, 0.55 + blueMix * 0.2);
+                    ring.material.opacity = Math.min(0.65, 0.18 + beta * 0.45);
+                } else {
+                    const redMix = Math.min(1, beta * 1.4);
+                    ring.material.color.setHSL(0.55 * (1 - redMix), 0.85, 0.45 * (1 - redMix * 0.5));
+                    ring.material.opacity = Math.max(0.04, 0.22 * (1 - beta * 0.8));
+                }
+            }
+
+            // Cập nhật các cụm thiên hà / tinh vân 3D
+            const galSpan = GALAXY_COUNT * 85;
+            for (let i = 0; i < galaxies.length; i++) {
+                const gal = galaxies[i];
+                let relZ = ((gal.userData.baseZ + state.travelDistance) % galSpan);
+                if (relZ > galSpan * 0.3) relZ -= galSpan;
+                if (relZ < -galSpan * 0.7) relZ += galSpan;
+
+                gal.position.z = relZ * contractionFactor;
+                // Thiên hà bị nén dẹt theo trục Z (Length Contraction)
+                gal.scale.set(1, 1, Math.max(0.04, contractionFactor));
+
+                if (gal.position.z < 0) {
+                    gal.userData.coreMat.color.copy(gal.userData.baseColor).lerp(new THREE.Color(0x60a5fa), beta * 0.85);
+                } else {
+                    gal.userData.coreMat.color.copy(gal.userData.baseColor).lerp(new THREE.Color(0xdc2626), beta * 0.9);
+                }
+            }
+
+            updateHUD(beta, gamma);
+            renderer.render(scene, camera);
+        }
+
+        // Xử lý thay đổi kích thước màn hình
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            starShaderMaterial.uniforms.uPixelRatio.value = renderer.getPixelRatio();
+        });
+
+        // Khởi chạy vòng lặp khi tải xong trang
+        window.onload = function () {
+            animate(performance.now());
+        };
+    </script>
+</body>
+</html>

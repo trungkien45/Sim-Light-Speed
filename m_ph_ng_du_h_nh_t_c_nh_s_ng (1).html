@@ -1,0 +1,1125 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mô Phỏng Du Hành Tốc Độ Ánh Sáng (v → c)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #02040a;
+            font-family: 'Inter', sans-serif;
+            color: #e2e8f0;
+        }
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            z-index: 1;
+            cursor: grab;
+        }
+        #canvas-container:active {
+            cursor: grabbing;
+        }
+        .mono {
+            font-family: 'JetBrains Mono', monospace;
+        }
+        /* Thanh trượt tùy chỉnh */
+        input[type=range] {
+            -webkit-appearance: none;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            height: 8px;
+            border-radius: 999px;
+            background: linear-gradient(90deg, #1e293b 0%, #0284c7 45%, #7c3aed 78%, #e11d48 100%);
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 20px;
+            width: 20px;
+            border-radius: 50%;
+            background: #ffffff;
+            border: 3px solid #38bdf8;
+            box-shadow: 0 0 14px rgba(56, 189, 248, 0.9);
+            margin-top: -6px;
+            cursor: pointer;
+            transition: transform 0.15s ease;
+        }
+        input[type=range]::-webkit-slider-thumb:hover {
+            transform: scale(1.18);
+        }
+        .glass-panel {
+            background: rgba(8, 13, 28, 0.76);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(148, 163, 184, 0.2);
+            box-shadow: 0 12px 35px rgba(0, 0, 0, 0.6);
+        }
+        .burn-active-fwd {
+            box-shadow: 0 0 22px rgba(56, 189, 248, 0.65);
+            border-color: rgba(56, 189, 248, 0.85) !important;
+        }
+        .burn-active-retro {
+            box-shadow: 0 0 22px rgba(244, 63, 94, 0.65);
+            border-color: rgba(244, 63, 94, 0.85) !important;
+        }
+        @keyframes engineHum {
+            0%, 100% { opacity: 0.45; }
+            50% { opacity: 0.85; }
+        }
+        .engine-glow-pulse {
+            animation: engineHum 1.2s infinite ease-in-out;
+        }
+        /* Tùy chỉnh thanh cuộn cho bảng thông tin trên màn hình nhỏ */
+        ::-webkit-scrollbar {
+            width: 4px;
+            height: 4px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.3);
+            border-radius: 999px;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Canvas 3D WebGL -->
+    <div id="canvas-container"></div>
+
+    <!-- Ánh sáng viền buồng lái khi đốt động cơ đẩy / hãm phanh -->
+    <div id="thrust-vignette" class="fixed inset-0 pointer-events-none z-10 opacity-0 transition-opacity duration-300"
+         style="box-shadow: inset 0 0 90px rgba(56, 189, 248, 0.35);"></div>
+
+    <!-- Tâm ngắm định hướng tàu (Crosshair & Vector hướng bay) -->
+    <div id="reticle" class="fixed inset-0 pointer-events-none z-10 flex items-center justify-center">
+        <div class="relative w-12 h-12 flex items-center justify-center opacity-55">
+            <div class="w-1.5 h-1.5 rounded-full bg-cyan-300"></div>
+            <div class="absolute inset-0 rounded-full border border-cyan-400/40"></div>
+        </div>
+    </div>
+
+    <!-- Nút bật/tắt HUD & Chỉ báo hướng nhìn -->
+    <div class="fixed top-3 left-3 right-3 z-30 flex items-center justify-between gap-2 pointer-events-none">
+        <div class="glass-panel rounded-2xl px-3.5 py-2 flex items-center gap-3 pointer-events-auto">
+            <div id="engine-led" class="w-2.5 h-2.5 rounded-full bg-slate-500"></div>
+            <div>
+                <h1 class="text-xs sm:text-sm font-bold tracking-wide text-white uppercase">Động Lực Học Tương Đối Tính 3D</h1>
+                <p id="look-direction-label" class="text-[11px] text-cyan-300 mono">Hướng nhìn: PHÍA TRƯỚC (0°)</p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
+            <button id="btn-look-back" class="glass-panel hover:bg-rose-950/70 active:scale-95 transition px-2.5 sm:px-3 py-2 rounded-xl text-xs font-medium text-rose-300 border border-rose-500/30 flex items-center gap-1.5" title="Quay đầu 180° quan sát chân trời Rindler phía sau">
+                <svg class="w-4 h-4 text-rose-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"/></svg>
+                <span class="hidden sm:inline">Nhìn Rindler (180°)</span>
+            </button>
+            <button id="btn-reset-view" class="glass-panel hover:bg-slate-800/80 active:scale-95 transition px-2.5 sm:px-3 py-2 rounded-xl text-xs font-medium text-slate-200 flex items-center gap-1.5" title="Đưa góc nhìn về phía trước">
+                <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+                <span class="hidden sm:inline">Phía trước</span>
+            </button>
+            <button id="btn-toggle-hud" class="glass-panel hover:bg-slate-800/80 active:scale-95 transition px-2.5 sm:px-3 py-2 rounded-xl text-xs font-medium text-cyan-300 flex items-center gap-1.5">
+                <span id="text-toggle-hud">Ẩn HUD</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Toàn bộ giao diện HUD có thể ẩn/hiện -->
+    <div id="hud-wrapper" class="fixed inset-0 z-20 pointer-events-none transition-opacity duration-300">
+
+        <!-- Bảng thông số Vật lý & Đồng hồ Thời gian (Góc trên bên trái & phải) -->
+        <div class="absolute top-16 left-3 right-3 flex flex-col md:flex-row justify-between items-start gap-2.5">
+            
+            <!-- Đồng hồ giãn nở thời gian, Quãng đường & Chân trời Rindler -->
+            <div class="glass-panel rounded-2xl p-3 sm:p-3.5 w-full md:w-auto md:min-w-[355px] pointer-events-auto">
+                <div class="flex items-center justify-between border-b border-slate-700/60 pb-1.5 mb-2">
+                    <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Chuyển động Hypebol & Thời gian</span>
+                    <div class="flex items-center gap-1.5">
+                        <span id="gamma-badge" class="mono text-xs font-bold px-2 py-0.5 rounded-md bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">γ = 1.000</span>
+                        <button id="btn-reset-sim" class="text-[10px] px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-600 transition" title="Đặt lại hành trình về 0">Đặt lại</button>
+                    </div>
+                </div>
+
+                <!-- Đồng hồ Thời gian riêng (τ) vs Thời gian Trái Đất (t) -->
+                <div class="grid grid-cols-2 gap-2">
+                    <div class="bg-slate-900/70 rounded-xl p-2 border border-slate-800">
+                        <div class="text-[10px] text-slate-400">Thời gian riêng tàu (τ)</div>
+                        <div id="ship-clock" class="mono text-sm sm:text-base font-bold text-emerald-400 mt-0.5">0.000 năm</div>
+                        <div id="ship-rate" class="text-[10px] text-emerald-300/80 mono">Nhịp: 1.000x</div>
+                    </div>
+                    <div class="bg-slate-900/70 rounded-xl p-2 border border-slate-800">
+                        <div class="text-[10px] text-slate-400">Thời gian Trái Đất (t)</div>
+                        <div id="earth-clock" class="mono text-sm sm:text-base font-bold text-amber-400 mt-0.5">0.000 năm</div>
+                        <div id="time-diff-label" class="text-[10px] text-amber-300/80 mono">Chênh lệch: +0.000 năm</div>
+                    </div>
+                </div>
+
+                <!-- Quãng đường & Chân trời Rindler -->
+                <div class="mt-2 grid grid-cols-2 gap-2 text-[11px]">
+                    <div class="bg-slate-900/50 px-2.5 py-1.5 rounded-lg border border-slate-800/80">
+                        <div class="text-[10px] text-slate-400">Quãng đường Trái Đất (x)</div>
+                        <div id="distance-val" class="mono font-bold text-sky-300">0.000 ly</div>
+                    </div>
+                    <div class="bg-slate-900/50 px-2.5 py-1.5 rounded-lg border border-rose-900/40">
+                        <div class="text-[10px] text-rose-300/90">Chân trời Rindler (dᵣ = c²/a)</div>
+                        <div id="rindler-val" class="mono font-bold text-rose-400">∞ (Tắt động cơ)</div>
+                    </div>
+                </div>
+
+                <!-- Thanh đo lực G & Co ngắn chiều dài -->
+                <div class="mt-2 flex items-center justify-between text-[11px] text-slate-300 bg-slate-900/40 px-2.5 py-1.5 rounded-lg">
+                    <span>Co ngắn không gian (L/L₀): <strong id="length-contraction-val" class="mono text-purple-300">100.0%</strong></span>
+                    <span>Độ nhanh (η = aτ/c): <strong id="rapidity-val" class="mono text-cyan-300">0.00</strong></span>
+                </div>
+            </div>
+
+            <!-- Thẻ giải thích trạng thái vật lý hiện tại & Chuyến đi khứ hồi -->
+            <div id="physics-card" class="glass-panel rounded-2xl p-3 sm:p-3.5 w-full md:max-w-sm pointer-events-auto transition-all">
+                <div class="flex items-center justify-between gap-2 mb-1">
+                    <div class="flex items-center gap-2">
+                        <span id="status-dot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                        <h2 id="physics-title" class="text-xs sm:text-sm font-bold text-white">Quán tính (Tắt động cơ)</h2>
+                    </div>
+                    <span id="trip-phase-badge" class="hidden mono text-[10px] px-2 py-0.5 rounded bg-purple-500/25 text-purple-300 border border-purple-500/40"></span>
+                </div>
+                <p id="physics-desc" class="text-[11px] sm:text-xs text-slate-300 leading-relaxed">
+                    Chọn mức gia tốc (g) và nhấn <strong>Đốt động cơ tiến</strong> để cảm nhận vận tốc tích lũy theo chuyển động hypebol. Quay đầu 180° để quan sát chân trời Rindler xuất hiện sau đuôi tàu!
+                </p>
+                <!-- Thanh tiến trình cho chế độ Chuyến đi tự động Brachistochrone -->
+                <div id="brach-progress-wrap" class="hidden mt-2.5">
+                    <div class="flex justify-between text-[10px] mono text-slate-400 mb-1">
+                        <span id="brach-target-label">Mục tiêu: Alpha Centauri (4.37 ly)</span>
+                        <span id="brach-percent">0%</span>
+                    </div>
+                    <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                        <div id="brach-bar" class="h-full bg-gradient-to-r from-cyan-400 via-purple-400 to-rose-400 transition-all duration-150" style="width: 0%"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Bảng điều khiển Động cơ đẩy, Gia tốc & Hãm phanh ở cạnh dưới -->
+        <div class="absolute bottom-3 left-3 right-3 flex justify-center">
+            <div class="glass-panel rounded-2xl p-3 sm:p-4 w-full max-w-4xl pointer-events-auto">
+                
+                <!-- Hàng 1: Hiển thị vận tốc β, Gia tốc riêng a (g) và Nút đốt động cơ -->
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                        <div class="flex items-baseline gap-1.5">
+                            <span class="text-xs text-slate-400">Vận tốc:</span>
+                            <span id="beta-display" class="mono text-lg sm:text-2xl font-bold text-cyan-300">0.00000 c</span>
+                        </div>
+                        <div class="flex items-baseline gap-1.5 bg-slate-900/70 px-2.5 py-0.5 rounded-lg border border-slate-800">
+                            <span class="text-[11px] text-slate-400">Gia tốc riêng:</span>
+                            <span id="accel-display" class="mono text-xs sm:text-sm font-bold text-amber-300">0.00 g</span>
+                            <span id="accel-cyear-display" class="mono text-[10px] text-slate-400 hidden sm:inline">(0.00 c/năm)</span>
+                        </div>
+                    </div>
+
+                    <!-- Các nút điều khiển lực đẩy chính -->
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <button id="btn-burn-forward" class="px-3 py-1.5 rounded-xl bg-sky-600/85 hover:bg-sky-500 active:scale-95 text-xs font-bold text-white border border-sky-400/50 transition flex items-center gap-1">
+                            <span>🔥 Đốt tiến (+a)</span>
+                        </button>
+                        <button id="btn-coast" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 text-xs font-semibold text-slate-200 border border-slate-600 transition">
+                            ⏸ Tắt máy (0g)
+                        </button>
+                        <button id="btn-retro-burn" class="px-3 py-1.5 rounded-xl bg-rose-600/85 hover:bg-rose-500 active:scale-95 text-xs font-bold text-white border border-rose-400/50 transition flex items-center gap-1">
+                            <span>🛑 Hãm ngược (−a)</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Hàng 2: Thanh trượt điều chỉnh độ lớn gia tốc riêng (từ 0.1g đến cực hạn) -->
+                <div class="mb-2.5">
+                    <div class="flex justify-between items-center text-[11px] mb-1">
+                        <span class="text-slate-400">Cường độ động cơ đẩy (Proper Acceleration <span class="mono text-slate-200">a</span>):</span>
+                        <span id="thrust-setting-label" class="mono font-semibold text-cyan-300">Mức đặt: 1.00 g (1.03 c/năm — trọng lực Trái Đất)</span>
+                    </div>
+                    <input id="accel-slider" type="range" min="1" max="1000" value="350" class="w-full">
+                    <div class="flex justify-between text-[10px] mono text-slate-400 mt-1 px-0.5">
+                        <span>0.1g</span>
+                        <span>1g (Trái Đất)</span>
+                        <span>10g</span>
+                        <span>100g</span>
+                        <span>10,000g</span>
+                        <span class="text-rose-400 font-bold">Cực hạn (Rindler sát tàu)</span>
+                    </div>
+                </div>
+
+                <!-- Hàng 3: Các kịch bản thực nghiệm tương đối tính -->
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                    <button data-mission="1g" class="mission-btn px-2.5 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-[11px] font-medium text-emerald-300 border border-emerald-800/50 transition text-left sm:text-center">
+                        🚀 Đốt liên tục 1g
+                    </button>
+                    <button data-mission="centauri" class="mission-btn px-2.5 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-[11px] font-medium text-cyan-300 border border-cyan-800/50 transition text-left sm:text-center">
+                        🔄 Khứ hồi Alpha Centauri (4.37 ly)
+                    </button>
+                    <button data-mission="galactic" class="mission-btn px-2.5 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-[11px] font-medium text-purple-300 border border-purple-800/50 transition text-left sm:text-center">
+                        🌌 Xuyên tâm Ngân Hà (26,000 ly)
+                    </button>
+                    <button data-mission="rindler-extreme" class="mission-btn px-2.5 py-1.5 rounded-xl bg-rose-950/75 hover:bg-rose-900/85 text-[11px] font-bold text-rose-300 border border-rose-700/60 transition text-left sm:text-center">
+                        🕳️ Gia tốc siêu lớn (Chân trời Rindler)
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * MÔ PHỎNG ĐỘNG LỰC HỌC TƯƠNG ĐỐI TÍNH 3D (CHUYỂN ĐỘNG GIA TỐC HYPEBOL & CHÂN TRỜI RINDLER)
+         * -----------------------------------------------------------------------------------------
+         * Các phương trình vật lý chính xác trong hệ đơn vị tự nhiên (c = 1 năm ánh sáng / năm):
+         * 1. Gia tốc chuẩn: 1g = 9.80665 m/s² ≈ 1.03227 c/năm.
+         * 2. Độ nhanh (Rapidity) η:
+         *    Khi tàu chịu gia tốc riêng a trong khoảng thời gian riêng dτ:
+         *    dη = (a / c) * dτ
+         * 3. Vận tốc tương đối tính:
+         *    β = v / c = tanh(η)  (luôn tiến tiệm cận tới 1 nhưng không bao giờ vượt qua c!)
+         * 4. Hệ số Lorentz:
+         *    γ = cosh(η) = 1 / sqrt(1 - β²)
+         * 5. Thời gian Trái Đất (Hệ quy chiếu đứng yên) & Quãng đường:
+         *    dt = γ * dτ = cosh(η) * dτ
+         *    dx = β * c * dt = sinh(η) * c * dτ
+         *    (Với gia tốc không đổi từ nghỉ: t = (c/a)sinh(aτ/c), x = (c²/a)(cosh(aτ/c) - 1))
+         * 6. Chân trời Rindler (Rindler Horizon):
+         *    Trong hệ quy chiếu gia tốc riêng a > 0, tồn tại mặt ranh giới ở phía sau tàu tại khoảng cách:
+         *    d_R = c² / a
+         *    Tín hiệu ánh sáng phát ra từ phía sau mặt ranh giới này không bao giờ đuổi kịp tàu.
+         *    Khi a tăng cực lớn, d_R tiến sát lại ngay sau đuôi tàu; khi a = 0, d_R -> ∞ (biến mất).
+         */
+
+        const G_TO_CYEAR = 1.03227; // 1g ≈ 1.03227 năm ánh sáng / năm²
+
+        const state = {
+            rapidity: 0.0,          // Độ nhanh η = atanh(β)
+            beta: 0.0,              // Vận tốc v/c = tanh(η)
+            gamma: 1.0,             // Hệ số Lorentz γ = cosh(η)
+            thrustMode: 'coast',    // 'forward' | 'retro' | 'coast'
+            thrustMagnitudeG: 1.0,  // Độ lớn gia tốc đặt trên thanh trượt (đơn vị g)
+            properAccelG: 0.0,      // Gia tốc riêng thực tế đang tác dụng (có dấu, đơn vị g)
+            shipTimeYears: 0.0,     // Thời gian riêng trên tàu τ (năm)
+            earthTimeYears: 0.0,    // Thời gian Trái Đất t (năm)
+            distanceLY: 0.0,        // Quãng đường đi được trong hệ quy chiếu Trái Đất x (năm ánh sáng)
+            timeScale: 0.25,        // Tốc độ dòng chảy mô phỏng (năm riêng / giây thực)
+            mission: null,          // Chế độ tự động: { type, targetDistLY, accelG, phase }
+            yaw: 0,
+            pitch: 0,
+            hudVisible: true,
+            keys: {},
+            cameraShake: 0
+        };
+
+        // Khởi tạo Three.js Scene, Camera, Renderer
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x02040a);
+
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.05, 5000);
+        camera.position.set(0, 0, 0);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        container.appendChild(renderer.domElement);
+
+        // ==========================================
+        // 1. BẦU TRỜI SAO TƯƠNG ĐỐI TÍNH + DỊCH CHUYỂN ĐỎ RINDLER (SHADER)
+        // ==========================================
+        const STAR_COUNT = 6000;
+        const starGeo = new THREE.BufferGeometry();
+        const starDirs = new Float32Array(STAR_COUNT * 3);
+        const starBaseColors = new Float32Array(STAR_COUNT * 3);
+        const starSizes = new Float32Array(STAR_COUNT);
+
+        for (let i = 0; i < STAR_COUNT; i++) {
+            const u = Math.random();
+            const v = Math.random();
+            const theta = 2 * Math.PI * u;
+            const phi = Math.acos(2 * v - 1);
+
+            const x = Math.sin(phi) * Math.cos(theta);
+            const y = Math.sin(phi) * Math.sin(theta);
+            const z = Math.cos(phi);
+
+            starDirs[i * 3] = x;
+            starDirs[i * 3 + 1] = y;
+            starDirs[i * 3 + 2] = z;
+
+            const temp = Math.random();
+            const col = new THREE.Color();
+            if (temp < 0.25) col.setHSL(0.08, 0.85, 0.72);
+            else if (temp < 0.75) col.setHSL(0.14, 0.2, 0.95);
+            else col.setHSL(0.58, 0.75, 0.82);
+
+            starBaseColors[i * 3] = col.r;
+            starBaseColors[i * 3 + 1] = col.g;
+            starBaseColors[i * 3 + 2] = col.b;
+
+            starSizes[i] = 1.2 + Math.pow(Math.random(), 3) * 3.8;
+        }
+
+        starGeo.setAttribute('position', new THREE.BufferAttribute(starDirs, 3));
+        starGeo.setAttribute('aColor', new THREE.BufferAttribute(starBaseColors, 3));
+        starGeo.setAttribute('aSize', new THREE.BufferAttribute(starSizes, 1));
+
+        const starShaderMaterial = new THREE.ShaderMaterial({
+            uniforms: {
+                uBeta: { value: 0.0 },
+                uGamma: { value: 1.0 },
+                uRindlerStrength: { value: 0.0 }, // Mức độ ảnh hưởng của chân trời Rindler phía sau (0 -> 1)
+                uPixelRatio: { value: renderer.getPixelRatio() }
+            },
+            vertexShader: `
+                attribute vec3 aColor;
+                attribute float aSize;
+                uniform float uBeta;
+                uniform float uGamma;
+                uniform float uRindlerStrength;
+                uniform float uPixelRatio;
+
+                varying vec3 vColor;
+                varying float vAlpha;
+
+                vec3 applyDopplerColor(vec3 baseCol, float dopplerFactor) {
+                    if (dopplerFactor >= 1.0) {
+                        float shift = clamp((dopplerFactor - 1.0) / 3.5, 0.0, 1.0);
+                        vec3 blueShiftCol = vec3(0.35, 0.78, 1.0);
+                        vec3 uvWhiteCol = vec3(0.88, 0.94, 1.0);
+                        vec3 c = mix(baseCol, blueShiftCol, smoothstep(0.0, 0.55, shift));
+                        c = mix(c, uvWhiteCol, smoothstep(0.55, 1.0, shift));
+                        return c * (1.0 + shift * 1.45);
+                    } else {
+                        float shift = clamp((1.0 - dopplerFactor) / 0.85, 0.0, 1.0);
+                        vec3 redShiftCol = vec3(0.95, 0.16, 0.06);
+                        vec3 darkIrCol = vec3(0.22, 0.01, 0.01);
+                        vec3 c = mix(baseCol, redShiftCol, smoothstep(0.0, 0.55, shift));
+                        c = mix(c, darkIrCol, smoothstep(0.55, 1.0, shift));
+                        return c;
+                    }
+                }
+
+                void main() {
+                    // Hướng bay của tàu là -Z => cos(theta) = -position.z
+                    float cosTheta = -position.z;
+
+                    // Quang sai tương đối tính: cos(theta') = (cos(theta) + beta) / (1 + beta * cos(theta))
+                    float denom = max(1.0 + uBeta * cosTheta, 0.00001);
+                    float cosThetaPrime = clamp((cosTheta + uBeta) / denom, -1.0, 1.0);
+
+                    float sinTheta = sqrt(max(0.0, 1.0 - cosTheta * cosTheta));
+                    float sinThetaPrime = sqrt(max(0.0, 1.0 - cosThetaPrime * cosThetaPrime));
+
+                    vec2 xyDir = (sinTheta > 0.0001) ? (position.xy / sinTheta) : vec2(0.0);
+                    vec3 aberratedDir = vec3(xyDir * sinThetaPrime, -cosThetaPrime);
+
+                    // Hệ số Doppler tương đối tính
+                    float doppler = uGamma * (1.0 + uBeta * cosTheta);
+
+                    // Hiệu ứng dịch chuyển đỏ hấp dẫn tương đương gần chân trời Rindler phía sau (aberratedDir.z > 0)
+                    float behindFactor = smoothstep(-0.1, 0.85, aberratedDir.z);
+                    float rindlerDim = 1.0 - uRindlerStrength * behindFactor * 0.92;
+                    float effectiveDoppler = doppler * mix(1.0, 0.12, uRindlerStrength * behindFactor);
+
+                    vColor = applyDopplerColor(aColor, effectiveDoppler);
+                    vAlpha = clamp(pow(doppler, 0.6) * rindlerDim, 0.02, 1.0);
+
+                    vec4 mvPosition = modelViewMatrix * vec4(aberratedDir * 900.0, 1.0);
+                    gl_Position = projectionMatrix * mvPosition;
+
+                    float sizeBoost = clamp(pow(doppler, 0.35), 0.55, 2.6);
+                    gl_PointSize = aSize * sizeBoost * uPixelRatio;
+                }
+            `,
+            fragmentShader: `
+                varying vec3 vColor;
+                varying float vAlpha;
+
+                void main() {
+                    vec2 coord = gl_PointCoord - vec2(0.5);
+                    float dist = length(coord);
+                    if (dist > 0.5) discard;
+                    float glow = exp(-dist * dist * 14.0);
+                    gl_FragColor = vec4(vColor, glow * vAlpha);
+                }
+            `,
+            transparent: true,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending
+        });
+
+        const starField = new THREE.Points(starGeo, starShaderMaterial);
+        starField.frustumCulled = false;
+        scene.add(starField);
+
+        // ==========================================
+        // 2. CHÂN TRỜI RINDLER TRỰC QUAN 3D (RINDLER HORIZON)
+        // ==========================================
+        // Khi tàu gia tốc tiến (+a > 0), chân trời Rindler nằm ở phía sau (+Z) cách tàu d_R = c²/a.
+        // Khi tàu hãm phanh ngược (-a < 0), gia tốc hướng về phía sau nên chân trời Rindler nằm ở phía trước (-Z).
+        const rindlerGroup = new THREE.Group();
+        scene.add(rindlerGroup);
+
+        // Mặt phẳng lưới cong & đĩa chân trời sự kiện Rindler phát ánh sáng đỏ thẫm bức xạ Unruh/redshifted
+        const rindlerDiskGeo = new THREE.CircleGeometry(180, 64);
+        const rindlerShaderMat = new THREE.ShaderMaterial({
+            uniforms: {
+                uTime: { value: 0.0 },
+                uIntensity: { value: 0.0 }
+            },
+            vertexShader: `
+                varying vec2 vUv;
+                void main() {
+                    vUv = uv * 2.0 - 1.0;
+                    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+                }
+            `,
+            fragmentShader: `
+                uniform float uTime;
+                uniform float uIntensity;
+                varying vec2 vUv;
+
+                void main() {
+                    float r = length(vUv);
+                    if (r > 1.0) discard;
+
+                    // Vòng tròn lưới tọa độ không-thời gian Rindler
+                    float rings = abs(sin(r * 26.0 - uTime * 2.2));
+                    float gridLine = smoothstep(0.92, 1.0, rings);
+
+                    // Tia hướng tâm
+                    float angle = atan(vUv.y, vUv.x);
+                    float spokes = smoothstep(0.96, 1.0, abs(cos(angle * 12.0)));
+
+                    // Lõi tối đen tuyệt đối (vùng mất liên lạc nhân quả) + viền đỏ thẫm dịch chuyển đỏ vô hạn
+                    float abyss = smoothstep(0.85, 0.05, r);
+                    vec3 rimColor = vec3(0.95, 0.12, 0.18);
+                    vec3 coreColor = vec3(0.03, 0.0, 0.01);
+
+                    vec3 col = mix(rimColor, coreColor, abyss * 0.85);
+                    col += vec3(1.0, 0.25, 0.2) * (gridLine + spokes * 0.6) * (1.0 - r * 0.6);
+
+                    float edgeFade = smoothstep(1.0, 0.75, r);
+                    gl_FragColor = vec4(col, edgeFade * uIntensity);
+                }
+            `,
+            transparent: true,
+            side: THREE.DoubleSide,
+            depthWrite: false
+        });
+
+        const rindlerMesh = new THREE.Mesh(rindlerDiskGeo, rindlerShaderMat);
+        rindlerGroup.add(rindlerMesh);
+
+        // Vòng hào quang cảnh báo biên giới Rindler
+        const rindlerRingGeo = new THREE.RingGeometry(42, 43.5, 64);
+        const rindlerRingMat = new THREE.MeshBasicMaterial({
+            color: 0xf43f5e,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.0,
+            blending: THREE.AdditiveBlending
+        });
+        const rindlerRing = new THREE.Mesh(rindlerRingGeo, rindlerRingMat);
+        rindlerGroup.add(rindlerRing);
+
+        // ==========================================
+        // 3. HÀNH LANG CỘT MỐC KHÔNG GIAN & THIÊN HÀ (CO NGẮN LORENTZ)
+        // ==========================================
+        const tunnelGroup = new THREE.Group();
+        scene.add(tunnelGroup);
+
+        const RING_COUNT = 36;
+        const RING_SPACING = 60;
+        const rings = [];
+        const ringGeometry = new THREE.TorusGeometry(14, 0.14, 12, 64);
+
+        for (let i = 0; i < RING_COUNT; i++) {
+            const mat = new THREE.MeshBasicMaterial({
+                color: 0x38bdf8,
+                transparent: true,
+                opacity: 0.3
+            });
+            const ring = new THREE.Mesh(ringGeometry, mat);
+            const baseZ = (i - RING_COUNT / 2) * RING_SPACING;
+            ring.userData = { baseZ };
+            tunnelGroup.add(ring);
+            rings.push(ring);
+        }
+
+        const GALAXY_COUNT = 28;
+        const galaxies = [];
+        const galaxyGeo = new THREE.SphereGeometry(1, 16, 16);
+
+        for (let i = 0; i < GALAXY_COUNT; i++) {
+            const isLeft = i % 2 === 0;
+            const angle = (i * 1.7) % (Math.PI * 2);
+            const radius = 24 + (i % 5) * 11;
+            const x = Math.cos(angle) * radius * (isLeft ? 1 : -1);
+            const y = Math.sin(angle) * radius;
+            const baseZ = -i * 85 - 40;
+
+            const galGroup = new THREE.Group();
+            const coreMat = new THREE.MeshBasicMaterial({
+                color: i % 3 === 0 ? 0xa855f7 : (i % 3 === 1 ? 0x38bdf8 : 0xf59e0b),
+                transparent: true,
+                opacity: 0.45,
+                blending: THREE.AdditiveBlending
+            });
+            const core = new THREE.Mesh(galaxyGeo, coreMat);
+            core.scale.set(5.5, 5.5, 5.5);
+            galGroup.add(core);
+
+            const diskGeo = new THREE.RingGeometry(4, 13, 32);
+            const diskMat = new THREE.MeshBasicMaterial({
+                color: coreMat.color,
+                side: THREE.DoubleSide,
+                transparent: true,
+                opacity: 0.22,
+                blending: THREE.AdditiveBlending
+            });
+            const disk = new THREE.Mesh(diskGeo, diskMat);
+            disk.rotation.x = Math.PI / 2.4;
+            galGroup.add(disk);
+
+            galGroup.position.set(x, y, baseZ);
+            galGroup.userData = { baseZ, coreMat, diskMat, baseColor: coreMat.color.clone() };
+            tunnelGroup.add(galGroup);
+            galaxies.push(galGroup);
+        }
+
+        // ==========================================
+        // 4. ĐIỀU KHIỂN GÓC NHÌN 360° (CHUỘT, CẢM ỨNG, PHÍM)
+        // ==========================================
+        let isDragging = false;
+        let prevPointer = { x: 0, y: 0 };
+        let targetYaw = null;
+        let targetPitch = null;
+
+        function onPointerDown(x, y) {
+            isDragging = true;
+            targetYaw = null;
+            targetPitch = null;
+            prevPointer = { x, y };
+        }
+
+        function onPointerMove(x, y) {
+            if (!isDragging) return;
+            const dx = x - prevPointer.x;
+            const dy = y - prevPointer.y;
+            prevPointer = { x, y };
+
+            state.yaw -= dx * 0.0042;
+            state.pitch -= dy * 0.0042;
+            state.pitch = Math.max(-Math.PI * 0.48, Math.min(Math.PI * 0.48, state.pitch));
+        }
+
+        function onPointerUp() {
+            isDragging = false;
+        }
+
+        container.addEventListener('mousedown', (e) => onPointerDown(e.clientX, e.clientY));
+        window.addEventListener('mousemove', (e) => onPointerMove(e.clientX, e.clientY));
+        window.addEventListener('mouseup', onPointerUp);
+
+        container.addEventListener('touchstart', (e) => {
+            if (e.touches.length === 1) onPointerDown(e.touches[0].clientX, e.touches[0].clientY);
+        }, { passive: true });
+        window.addEventListener('touchmove', (e) => {
+            if (e.touches.length === 1) onPointerMove(e.touches[0].clientX, e.touches[0].clientY);
+        }, { passive: true });
+        window.addEventListener('touchend', onPointerUp);
+
+        window.addEventListener('keydown', (e) => {
+            state.keys[e.code] = true;
+        });
+        window.addEventListener('keyup', (e) => {
+            state.keys[e.code] = false;
+        });
+
+        // ==========================================
+        // 5. ĐIỀU KHIỂN ĐỘNG CƠ ĐẨY, GIA TỐC & CHUYẾN ĐI KHỨ HỒI
+        // ==========================================
+        const accelSlider = document.getElementById('accel-slider');
+        const thrustSettingLabel = document.getElementById('thrust-setting-label');
+        const btnBurnFwd = document.getElementById('btn-burn-forward');
+        const btnCoast = document.getElementById('btn-coast');
+        const btnRetro = document.getElementById('btn-retro-burn');
+        const thrustVignette = document.getElementById('thrust-vignette');
+        const engineLed = document.getElementById('engine-led');
+
+        // Ánh xạ logarit từ thanh trượt (1..1000) sang gia tốc đơn vị g (0.1g .. 50,000g)
+        function sliderToG(val) {
+            const t = (val - 1) / 999; // 0 .. 1
+            // t = 0 -> 0.1g, t ≈ 0.35 -> 1.0g, t = 1 -> 50000g
+            const logMin = Math.log10(0.1);
+            const logMax = Math.log10(50000);
+            return Math.pow(10, logMin + t * (logMax - logMin));
+        }
+
+        function gToSlider(gVal) {
+            const logMin = Math.log10(0.1);
+            const logMax = Math.log10(50000);
+            const t = (Math.log10(Math.max(0.1, Math.min(50000, gVal))) - logMin) / (logMax - logMin);
+            return Math.round(1 + t * 999);
+        }
+
+        function updateThrustSliderLabel() {
+            const g = state.thrustMagnitudeG;
+            const cYear = g * G_TO_CYEAR;
+            const dR = 1.0 / Math.max(1e-6, cYear); // Khoảng cách Rindler (năm ánh sáng)
+            let gStr = g >= 100 ? Math.round(g).toLocaleString('en-US') : g.toFixed(2);
+            let rStr = dR >= 0.01 ? `${dR.toFixed(2)} ly` : `${(dR * 63241).toFixed(0)} AU`;
+            thrustSettingLabel.textContent = `Mức đặt: ${gStr} g (${cYear.toFixed(2)} c/năm • dᵣ ≈ ${rStr})`;
+        }
+
+        function setThrustMode(mode, cancelMission = true) {
+            if (cancelMission) {
+                state.mission = null;
+                document.getElementById('trip-phase-badge').classList.add('hidden');
+                document.getElementById('brach-progress-wrap').classList.add('hidden');
+            }
+            state.thrustMode = mode;
+
+            btnBurnFwd.classList.remove('burn-active-fwd');
+            btnRetro.classList.remove('burn-active-retro');
+            btnCoast.classList.remove('ring-2', 'ring-slate-400');
+
+            if (mode === 'forward') {
+                btnBurnFwd.classList.add('burn-active-fwd');
+                thrustVignette.style.boxShadow = 'inset 0 0 95px rgba(56, 189, 248, 0.35)';
+                thrustVignette.style.opacity = '1';
+                engineLed.className = 'w-2.5 h-2.5 rounded-full bg-cyan-400 animate-ping';
+            } else if (mode === 'retro') {
+                btnRetro.classList.add('burn-active-retro');
+                thrustVignette.style.boxShadow = 'inset 0 0 95px rgba(244, 63, 94, 0.38)';
+                thrustVignette.style.opacity = '1';
+                engineLed.className = 'w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping';
+            } else {
+                btnCoast.classList.add('ring-2', 'ring-slate-400');
+                thrustVignette.style.opacity = '0';
+                engineLed.className = 'w-2.5 h-2.5 rounded-full bg-slate-500';
+            }
+        }
+
+        function resetSimulation() {
+            state.rapidity = 0.0;
+            state.beta = 0.0;
+            state.gamma = 1.0;
+            state.shipTimeYears = 0.0;
+            state.earthTimeYears = 0.0;
+            state.distanceLY = 0.0;
+            state.timeScale = 0.25;
+            setThrustMode('coast', true);
+        }
+
+        accelSlider.addEventListener('input', (e) => {
+            state.thrustMagnitudeG = sliderToG(Number(e.target.value));
+            updateThrustSliderLabel();
+        });
+
+        btnBurnFwd.addEventListener('click', () => setThrustMode('forward', true));
+        btnCoast.addEventListener('click', () => setThrustMode('coast', true));
+        btnRetro.addEventListener('click', () => setThrustMode('retro', true));
+        document.getElementById('btn-reset-sim').addEventListener('click', resetSimulation);
+
+        document.getElementById('btn-reset-view').addEventListener('click', () => {
+            targetYaw = 0;
+            targetPitch = 0;
+        });
+
+        document.getElementById('btn-look-back').addEventListener('click', () => {
+            // Xoay mượt 180 độ để quan sát chân trời Rindler phía sau đuôi tàu
+            targetYaw = Math.abs(state.yaw) > Math.PI * 0.8 ? 0 : Math.PI;
+            targetPitch = 0;
+        });
+
+        // Xử lý các nút nhiệm vụ / kịch bản thực nghiệm
+        document.querySelectorAll('.mission-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const m = btn.dataset.mission;
+                resetSimulation();
+
+                if (m === '1g') {
+                    state.thrustMagnitudeG = 1.0;
+                    accelSlider.value = gToSlider(1.0);
+                    updateThrustSliderLabel();
+                    state.timeScale = 0.35;
+                    setThrustMode('forward', true);
+                } else if (m === 'centauri') {
+                    // Chuyến đi khứ hồi Brachistochrone tới Alpha Centauri (4.37 ly) với gia tốc 1g
+                    state.thrustMagnitudeG = 1.0;
+                    accelSlider.value = gToSlider(1.0);
+                    updateThrustSliderLabel();
+                    state.timeScale = 0.45;
+                    state.mission = {
+                        type: 'brachistochrone',
+                        name: 'Alpha Centauri (4.37 ly)',
+                        targetDistLY: 4.37,
+                        accelG: 1.0,
+                        phase: 'accel'
+                    };
+                    setThrustMode('forward', false);
+                } else if (m === 'galactic') {
+                    // Xuyên tâm Ngân Hà (26,000 ly) ở 1g — minh họa giãn nở thời gian cực đại (~20 năm tàu cho 26,000 năm Trái Đất!)
+                    state.thrustMagnitudeG = 1.0;
+                    accelSlider.value = gToSlider(1.0);
+                    updateThrustSliderLabel();
+                    state.timeScale = 1.15;
+                    state.mission = {
+                        type: 'brachistochrone',
+                        name: 'Tâm Ngân Hà (26,000 ly)',
+                        targetDistLY: 26000,
+                        accelG: 1.0,
+                        phase: 'accel'
+                    };
+                    setThrustMode('forward', false);
+                } else if (m === 'rindler-extreme') {
+                    // Gia tốc cực đại để kéo chân trời Rindler vào sát ngay sau đuôi tàu
+                    state.thrustMagnitudeG = 25000;
+                    accelSlider.value = gToSlider(25000);
+                    updateThrustSliderLabel();
+                    state.timeScale = 0.00015;
+                    setThrustMode('forward', true);
+                    targetYaw = Math.PI; // Tự động quay đầu nhìn chân trời Rindler phía sau
+                    targetPitch = 0;
+                }
+            });
+        });
+
+        const hudWrapper = document.getElementById('hud-wrapper');
+        const textToggleHud = document.getElementById('text-toggle-hud');
+        document.getElementById('btn-toggle-hud').addEventListener('click', () => {
+            state.hudVisible = !state.hudVisible;
+            hudWrapper.style.opacity = state.hudVisible ? '1' : '0';
+            hudWrapper.querySelectorAll('.pointer-events-auto').forEach(el => {
+                el.style.pointerEvents = state.hudVisible ? 'auto' : 'none';
+            });
+            textToggleHud.textContent = state.hudVisible ? 'Ẩn HUD' : 'Hiện HUD';
+        });
+
+        // ==========================================
+        // 6. CẬP NHẬT GIAO DIỆN & THÔNG SỐ VẬT LÝ
+        // ==========================================
+        const betaDisplay = document.getElementById('beta-display');
+        const accelDisplay = document.getElementById('accel-display');
+        const accelCyearDisplay = document.getElementById('accel-cyear-display');
+        const gammaBadge = document.getElementById('gamma-badge');
+        const shipClockEl = document.getElementById('ship-clock');
+        const earthClockEl = document.getElementById('earth-clock');
+        const timeDiffLabel = document.getElementById('time-diff-label');
+        const shipRateEl = document.getElementById('ship-rate');
+        const distanceValEl = document.getElementById('distance-val');
+        const rindlerValEl = document.getElementById('rindler-val');
+        const lengthContractionEl = document.getElementById('length-contraction-val');
+        const rapidityValEl = document.getElementById('rapidity-val');
+        const lookDirLabel = document.getElementById('look-direction-label');
+        const physicsTitle = document.getElementById('physics-title');
+        const physicsDesc = document.getElementById('physics-desc');
+        const statusDot = document.getElementById('status-dot');
+
+        function formatYears(y) {
+            if (y < 0.01 && y > 0) return `${(y * 365.25).toFixed(2)} ngày`;
+            if (y >= 1000) return `${y.toLocaleString('en-US', { maximumFractionDigits: 1 })} năm`;
+            return `${y.toFixed(3)} năm`;
+        }
+
+        function formatDistanceLY(ly) {
+            if (Math.abs(ly) < 0.001 && ly !== 0) {
+                return `${(ly * 63241.077).toFixed(1)} AU`;
+            }
+            if (Math.abs(ly) >= 1000) {
+                return `${ly.toLocaleString('en-US', { maximumFractionDigits: 1 })} ly`;
+            }
+            return `${ly.toFixed(3)} ly`;
+        }
+
+        function updateHUD() {
+            const { beta, gamma, rapidity, properAccelG, shipTimeYears, earthTimeYears, distanceLY } = state;
+
+            betaDisplay.textContent = `${beta.toFixed(6)} c`;
+            gammaBadge.textContent = gamma > 999 ? `γ = ${gamma.toFixed(0)}` : `γ = ${gamma.toFixed(3)}`;
+
+            const accelCYear = properAccelG * G_TO_CYEAR;
+            const signStr = properAccelG > 0 ? '+' : '';
+            accelDisplay.textContent = `${signStr}${properAccelG >= 100 ? Math.round(properAccelG).toLocaleString('en-US') : properAccelG.toFixed(2)} g`;
+            accelCyearDisplay.textContent = `(${signStr}${accelCYear.toFixed(2)} c/năm)`;
+
+            shipClockEl.textContent = formatYears(shipTimeYears);
+            earthClockEl.textContent = formatYears(earthTimeYears);
+            shipRateEl.textContent = `Nhịp: ${(1 / gamma).toFixed(4)}x`;
+            const diff = Math.max(0, earthTimeYears - shipTimeYears);
+            timeDiffLabel.textContent = `Trẻ hơn Trái Đất: ${formatYears(diff)}`;
+
+            distanceValEl.textContent = formatDistanceLY(distanceLY);
+            lengthContractionEl.textContent = `${(100 / gamma).toFixed(2)}%`;
+            rapidityValEl.textContent = rapidity.toFixed(3);
+
+            // Khoảng cách chân trời Rindler d_R = c² / |a|
+            if (Math.abs(accelCYear) > 1e-5) {
+                const dR_LY = 1.0 / Math.abs(accelCYear);
+                const dirNote = properAccelG > 0 ? 'sau đuôi' : 'trước mũi';
+                if (dR_LY >= 0.01) {
+                    rindlerValEl.textContent = `${dR_LY.toFixed(3)} ly (${dirNote})`;
+                } else {
+                    const dR_KM = dR_LY * 9.4607e12;
+                    rindlerValEl.textContent = dR_KM > 1e8 ? `${(dR_LY * 63241).toFixed(1)} AU (${dirNote})` : `${Math.round(dR_KM).toLocaleString('en-US')} km (${dirNote})`;
+                }
+            } else {
+                rindlerValEl.textContent = '∞ (Biến mất)';
+            }
+
+            // Hướng nhìn
+            const forward = new THREE.Vector3(0, 0, -1);
+            const lookVec = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(state.pitch, state.yaw, 0, 'YXZ'));
+            const angleDeg = Math.round(THREE.MathUtils.radToDeg(forward.angleTo(lookVec)));
+            let zoneText = 'PHÍA TRƯỚC';
+            if (angleDeg > 135) zoneText = 'PHÍA SAU (CHÂN TRỜI RINDLER)';
+            else if (angleDeg > 45) zoneText = 'HAI BÊN SƯỜN';
+            lookDirLabel.textContent = `Hướng nhìn: ${zoneText} (${angleDeg}°)`;
+
+            // Cập nhật tiến trình chuyến đi Brachistochrone nếu đang chạy
+            const tripBadge = document.getElementById('trip-phase-badge');
+            const brachWrap = document.getElementById('brach-progress-wrap');
+            if (state.mission && state.mission.type === 'brachistochrone') {
+                tripBadge.classList.remove('hidden');
+                brachWrap.classList.remove('hidden');
+                document.getElementById('brach-target-label').textContent = `Đích: ${state.mission.name}`;
+                const pct = Math.min(100, Math.max(0, (distanceLY / state.mission.targetDistLY) * 100));
+                document.getElementById('brach-percent').textContent = `${pct.toFixed(1)}%`;
+                document.getElementById('brach-bar').style.width = `${pct}%`;
+
+                if (state.mission.phase === 'accel') {
+                    tripBadge.textContent = 'PHA 1: TĂNG TỐC NỬA CHẶNG';
+                } else if (state.mission.phase === 'decel') {
+                    tripBadge.textContent = 'PHA 2: LẬT TÀU HÃM PHANH';
+                } else {
+                    tripBadge.textContent = 'ĐÃ TỚI ĐÍCH (V ≈ 0)';
+                }
+            }
+
+            // Thẻ giải thích trạng thái vật lý
+            if (state.mission && state.mission.phase === 'arrived') {
+                statusDot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+                physicsTitle.textContent = 'Hoàn tất hành trình Brachistochrone!';
+                physicsDesc.textContent = `Tàu đã hãm phanh dừng tại đích. Đồng hồ trên tàu chỉ trôi ${formatYears(shipTimeYears)}, trong khi ở Trái Đất đã trôi qua ${formatYears(earthTimeYears)}!`;
+            } else if (Math.abs(properAccelG) >= 500) {
+                statusDot.className = 'w-2 h-2 rounded-full bg-rose-500 animate-ping';
+                physicsTitle.textContent = 'Gia tốc cực hạn — Chân trời Rindler áp sát!';
+                physicsDesc.textContent = 'Theo Nguyên lý tương đương, gia tốc lớn tạo ra một chân trời sự kiện Rindler ngay sau đuôi tàu. Mọi tín hiệu từ phía sau mặt ranh giới này bị dịch chuyển đỏ vô hạn và không bao giờ đuổi kịp bạn.';
+            } else if (properAccelG > 0) {
+                statusDot.className = 'w-2 h-2 rounded-full bg-cyan-400 animate-ping';
+                physicsTitle.textContent = 'Đang đốt động cơ tiến (Chuyển động Hypebol)';
+                physicsDesc.textContent = 'Độ nhanh η = aτ/c tăng tuyến tính, khiến vận tốc β = tanh(η) tiến tiệm cận tới c mà không thể vượt qua. Đồng thời chân trời Rindler hình thành ở khoảng cách c²/a phía sau.';
+            } else if (properAccelG < 0) {
+                statusDot.className = 'w-2 h-2 rounded-full bg-rose-400 animate-ping';
+                physicsTitle.textContent = 'Đang đốt hãm phanh ngược (Retro-Burn)';
+                physicsDesc.textContent = 'Lực đẩy ngược làm giảm độ nhanh η và hạ vận tốc β. Khi dừng hẳn động cơ, chân trời Rindler biến mất và không-thời gian trở lại hệ quy chiếu quán tính phẳng.';
+            } else {
+                statusDot.className = 'w-2 h-2 rounded-full bg-slate-400';
+                physicsTitle.textContent = 'Bay quán tính (Hệ quy chiếu quán tính, a = 0)';
+                physicsDesc.textContent = 'Động cơ đã tắt: gia tốc riêng a = 0 nên chân trời Rindler biến mất (dᵣ → ∞). Tàu giữ nguyên vận tốc hiện tại và đồng hồ vẫn chạy chậm theo hệ số Lorentz γ.';
+            }
+        }
+
+        // ==========================================
+        // 7. VÒNG LẶP VẬT LÝ & RENDER CHÍNH (60 FPS)
+        // ==========================================
+        let lastFrameTime = performance.now();
+
+        function animate(now) {
+            requestAnimationFrame(animate);
+
+            const dt = Math.min((now - lastFrameTime) / 1000, 0.08);
+            lastFrameTime = now;
+
+            // Xoay camera mượt bằng nút bấm nhanh hoặc phím/chuột
+            if (targetYaw !== null) {
+                state.yaw += (targetYaw - state.yaw) * Math.min(1, dt * 7.0);
+                if (Math.abs(targetYaw - state.yaw) < 0.005) {
+                    state.yaw = targetYaw;
+                    targetYaw = null;
+                }
+            }
+            if (targetPitch !== null) {
+                state.pitch += (targetPitch - state.pitch) * Math.min(1, dt * 7.0);
+                if (Math.abs(targetPitch - state.pitch) < 0.005) {
+                    state.pitch = targetPitch;
+                    targetPitch = null;
+                }
+            }
+
+            const rotSpeed = 1.6 * dt;
+            if (state.keys['ArrowLeft'] || state.keys['KeyA']) { targetYaw = null; state.yaw += rotSpeed; }
+            if (state.keys['ArrowRight'] || state.keys['KeyD']) { targetYaw = null; state.yaw -= rotSpeed; }
+            if (state.keys['ArrowUp'] || state.keys['KeyW']) { targetPitch = null; state.pitch = Math.min(Math.PI * 0.48, state.pitch + rotSpeed); }
+            if (state.keys['ArrowDown'] || state.keys['KeyS']) { targetPitch = null; state.pitch = Math.max(-Math.PI * 0.48, state.pitch - rotSpeed); }
+
+            // Quản lý logic nhiệm vụ tự động Brachistochrone (Flip-and-Burn)
+            if (state.mission && state.mission.type === 'brachistochrone') {
+                const halfDist = state.mission.targetDistLY * 0.5;
+                if (state.mission.phase === 'accel') {
+                    if (state.distanceLY >= halfDist) {
+                        state.mission.phase = 'decel';
+                        setThrustMode('retro', false);
+                    }
+                } else if (state.mission.phase === 'decel') {
+                    // Hãm phanh cho tới khi vận tốc về ~0
+                    if (state.rapidity <= 0.015 || state.distanceLY >= state.mission.targetDistLY) {
+                        state.rapidity = 0;
+                        state.mission.phase = 'arrived';
+                        setThrustMode('coast', false);
+                    }
+                }
+            }
+
+            // Tính gia tốc riêng hiện tại (đơn vị g)
+            if (state.thrustMode === 'forward') {
+                state.properAccelG = state.thrustMagnitudeG;
+            } else if (state.thrustMode === 'retro') {
+                state.properAccelG = -state.thrustMagnitudeG;
+            } else {
+                state.properAccelG = 0.0;
+            }
+
+            // Tích phân phương trình chuyển động tương đối tính theo thời gian riêng dτ
+            const dTau = dt * state.timeScale; // năm riêng trên tàu
+            const accelCYear = state.properAccelG * G_TO_CYEAR;
+
+            // Cập nhật độ nhanh η: dη = (a/c) * dτ
+            state.rapidity += accelCYear * dTau;
+
+            // Nếu đang hãm phanh và vận tốc chạm 0, tự động ngắt hãm phanh để không bay giật lùi ngoài ý muốn
+            if (state.thrustMode === 'retro' && state.rapidity <= 0) {
+                state.rapidity = 0;
+                if (!state.mission) {
+                    setThrustMode('coast', true);
+                }
+            }
+
+            // Giới hạn độ nhanh tối đa để tránh tràn số float ở cosh/sinh (η = 11 => γ ≈ 30,000, β ≈ 0.9999999994)
+            state.rapidity = Math.max(0, Math.min(11.0, state.rapidity));
+
+            state.beta = Math.tanh(state.rapidity);
+            state.gamma = Math.cosh(state.rapidity);
+
+            // Cập nhật thời gian riêng τ, thời gian Trái Đất t và quãng đường x
+            state.shipTimeYears += dTau;
+            const dEarthTime = state.gamma * dTau;
+            state.earthTimeYears += dEarthTime;
+            state.distanceLY += Math.sinh(state.rapidity) * dTau;
+
+            // Rung nhẹ buồng lái khi đốt động cơ đẩy
+            const targetShake = Math.abs(state.properAccelG) > 0 ? Math.min(0.012, 0.0015 * Math.log10(1 + Math.abs(state.properAccelG))) : 0;
+            state.cameraShake += (targetShake - state.cameraShake) * 0.15;
+            camera.position.set(
+                (Math.random() - 0.5) * state.cameraShake,
+                (Math.random() - 0.5) * state.cameraShake,
+                0
+            );
+
+            camera.rotation.order = 'YXZ';
+            camera.rotation.y = state.yaw;
+            camera.rotation.x = state.pitch;
+
+            // ==========================================
+            // CẬP NHẬT CHÂN TRỜI RINDLER 3D
+            // ==========================================
+            const absAccelCYear = Math.abs(accelCYear);
+            if (absAccelCYear > 1e-4) {
+                // Khoảng cách chân trời Rindler d_R = c² / |a| (tính theo năm ánh sáng)
+                const dR_LY = 1.0 / absAccelCYear;
+                // Ánh xạ khoảng cách vật lý d_R sang không gian hiển thị 3D (12 -> 320 đơn vị)
+                const visualDist = Math.max(12, Math.min(340, 12 + Math.log10(1 + dR_LY * 50) * 95));
+                const intensity = Math.max(0.25, Math.min(0.95, 1.0 / (1.0 + dR_LY * 0.6)));
+
+                rindlerGroup.visible = true;
+                // Nếu gia tốc tiến (+a), chân trời Rindler ở phía sau (+Z). Nếu hãm ngược (-a), ở phía trước (-Z).
+                rindlerGroup.position.z = state.properAccelG > 0 ? visualDist : -visualDist;
+                rindlerShaderMat.uniforms.uTime.value = now * 0.001;
+                rindlerShaderMat.uniforms.uIntensity.value = intensity;
+                rindlerRingMat.opacity = intensity * 0.75;
+
+                starShaderMaterial.uniforms.uRindlerStrength.value = state.properAccelG > 0 ? intensity : 0.0;
+            } else {
+                rindlerGroup.visible = false;
+                starShaderMaterial.uniforms.uRindlerStrength.value = 0.0;
+            }
+
+            // Cập nhật Uniform cho Shader bầu trời sao
+            starShaderMaterial.uniforms.uBeta.value = state.beta;
+            starShaderMaterial.uniforms.uGamma.value = state.gamma;
+
+            // Cập nhật hành lang cột mốc không gian & thiên hà (Co ngắn chiều dài Lorentz)
+            const visualTravel = state.distanceLY * 260.0;
+            const totalSpan = RING_COUNT * RING_SPACING;
+            const contractionFactor = 1.0 / Math.min(state.gamma, 55);
+
+            for (let i = 0; i < rings.length; i++) {
+                const ring = rings[i];
+                let relZ = ((ring.userData.baseZ + visualTravel) % totalSpan);
+                if (relZ > totalSpan / 2) relZ -= totalSpan;
+                if (relZ < -totalSpan / 2) relZ += totalSpan;
+
+                ring.position.z = relZ * contractionFactor;
+
+                if (ring.position.z < 0) {
+                    const blueMix = Math.min(1, state.beta * 1.3);
+                    ring.material.color.setHSL(0.55 + blueMix * 0.16, 0.9, 0.55 + blueMix * 0.2);
+                    ring.material.opacity = Math.min(0.65, 0.18 + state.beta * 0.45);
+                } else {
+                    const redMix = Math.min(1, state.beta * 1.4);
+                    ring.material.color.setHSL(0.55 * (1 - redMix), 0.85, 0.45 * (1 - redMix * 0.5));
+                    ring.material.opacity = Math.max(0.03, 0.22 * (1 - state.beta * 0.85));
+                }
+            }
+
+            const galSpan = GALAXY_COUNT * 85;
+            for (let i = 0; i < galaxies.length; i++) {
+                const gal = galaxies[i];
+                let relZ = ((gal.userData.baseZ + visualTravel) % galSpan);
+                if (relZ > galSpan * 0.3) relZ -= galSpan;
+                if (relZ < -galSpan * 0.7) relZ += galSpan;
+
+                gal.position.z = relZ * contractionFactor;
+                gal.scale.set(1, 1, Math.max(0.03, contractionFactor));
+
+                if (gal.position.z < 0) {
+                    gal.userData.coreMat.color.copy(gal.userData.baseColor).lerp(new THREE.Color(0x60a5fa), state.beta * 0.85);
+                } else {
+                    gal.userData.coreMat.color.copy(gal.userData.baseColor).lerp(new THREE.Color(0xdc2626), state.beta * 0.9);
+                }
+            }
+
+            updateHUD();
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            starShaderMaterial.uniforms.uPixelRatio.value = renderer.getPixelRatio();
+        });
+
+        window.onload = function () {
+            updateThrustSliderLabel();
+            setThrustMode('coast', true);
+            animate(performance.now());
+        };
+    </script>
+</body>
+</html>
